@@ -1,4 +1,5 @@
 import type { ExtractedPagePayload } from '../ai/types';
+import { isYouTubeUrl, extractYouTubeFromHtml } from './youtube-extractor';
 
 /**
  * Mapping table for standard HTML named entities
@@ -191,6 +192,17 @@ export function extractPagePayloadFromHtml(
   fallbackTitle: string = '',
   maxLength = 3000
 ): ExtractedPagePayload {
+  if (fallbackUrl && isYouTubeUrl(fallbackUrl)) {
+    try {
+      const ytPayload = extractYouTubeFromHtml(html, fallbackUrl);
+      if (ytPayload && ytPayload.textContent && ytPayload.textContent.trim().length >= 20) {
+        return ytPayload;
+      }
+    } catch {
+      // Fallback to standard parsing on YouTube parsing error
+    }
+  }
+
   const { title: extractedTitle, metaDescription } = extractMetaFromHtml(html);
   const textContent = extractTextFromHtml(html, maxLength);
   const title = extractedTitle || fallbackTitle;

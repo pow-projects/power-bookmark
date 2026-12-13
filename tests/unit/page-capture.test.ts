@@ -71,8 +71,6 @@ describe('ConcurrencyLimiter', () => {
 });
 
 describe('capturePageHtml', () => {
-  beforeEach(() => vi.clearAllMocks());
-
   it('removes <script> tags', async () => {
     const html = `<html><head></head><body><script>alert(1)</script><p>hi</p></body></html>`;
     const blob = await capturePageHtml(html, PAGE_URL, TITLE);
@@ -102,7 +100,11 @@ describe('capturePageHtml', () => {
     const blob = await capturePageHtml(html, PAGE_URL, TITLE, '', { 'https://example.com/frame': iframeDoc });
     const text = await blob.text();
     expect(text).toContain('srcdoc');
-    expect(text).toContain('<p>frame</p>');
+    // Read the attribute back through the DOM instead of matching raw text: jsdom escapes
+    // `<` inside attribute values, so a literal `<p>frame</p>` never appears in the serialized
+    // markup even though the srcdoc payload decodes correctly.
+    const srcdoc = new DOMParser().parseFromString(text, 'text/html').querySelector('iframe')?.getAttribute('srcdoc') ?? '';
+    expect(srcdoc).toContain('<p>frame</p>');
     expect(text).not.toContain('src="https://example.com/frame"');
   });
 

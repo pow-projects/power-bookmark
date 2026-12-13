@@ -1,8 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { tick } from 'svelte';
 
-const { mockData, dbMock, mockIsAiConfigured, mockAnalyzeContent } = vi.hoisted(() => {
-  const data = { bookmarks: [] as any[], archivedPages: [] as any[], settings: {} as Record<string, any> };
+const { mockIsAiConfigured, mockAnalyzeContent } = vi.hoisted(() => {
   const mockIsAiConfigured = vi.fn(async () => true);
   const mockAnalyzeContent = vi.fn(async () => ({
     summary: 'Mock summary',
@@ -13,49 +12,15 @@ const { mockData, dbMock, mockIsAiConfigured, mockAnalyzeContent } = vi.hoisted(
     tags: [],
     confidence: 0.9
   }));
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => data.bookmarks),
-      get: vi.fn(async (id: number) => data.bookmarks.find(b => b.id === id)),
-      update: vi.fn(async (id: number, payload: any) => {
-        const idx = data.bookmarks.findIndex(b => b.id === id);
-        if (idx !== -1) {
-          data.bookmarks[idx] = { ...data.bookmarks[idx], ...payload };
-        }
-      }),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: async () => undefined, delete: async () => {} })) })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}) })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => data.archivedPages),
-      get: vi.fn(async (id: number) => data.archivedPages.find(a => a.id === id)),
-      delete: vi.fn(async (id: number) => {
-        const idx = data.archivedPages.findIndex(a => a.id === id);
-        if (idx !== -1) data.archivedPages.splice(idx, 1);
-      }),
-      where: vi.fn(() => ({
-        equals: vi.fn((val: any) => ({
-          first: async () => data.archivedPages.find(a => a.bookmarkId === val),
-          delete: async () => {
-            const idx = data.archivedPages.findIndex(a => a.bookmarkId === val);
-            if (idx !== -1) data.archivedPages.splice(idx, 1);
-          }
-        }))
-      }))
-    },
-    settings: {
-      get: vi.fn(async (key: string) => data.settings[key] !== undefined ? { key, value: data.settings[key] } : undefined),
-      put: vi.fn(async (item: { key: string; value: any }) => { data.settings[item.key] = item.value; })
-    }
-  };
-  return { mockData: data, dbMock: mock, mockIsAiConfigured, mockAnalyzeContent };
+  return { mockIsAiConfigured, mockAnalyzeContent };
 });
 
-vi.mock('../../src/lib/db', () => ({
-  db: dbMock,
-  default: dbMock
-}));
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
+});
+
+import { dbMock } from '../helpers/db-mock';
 
 vi.mock('../../src/lib/ai/ai-summarizer', () => ({
   isAiConfigured: mockIsAiConfigured,
@@ -117,9 +82,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     target = document.body;
-    mockData.bookmarks = [];
-    mockData.archivedPages = [];
-    mockData.settings = {};
+    dbMock.reset();
     storageListeners.length = 0;
     globalThis.URL.createObjectURL = vi.fn(() => 'blob:mock-url');
     globalThis.URL.revokeObjectURL = vi.fn();
@@ -132,7 +95,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
       { id: '2', title: 'Development', path: 'Bookmarks Bar/Development', depth: 1 }
     ];
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 201, title: 'Dev Item', url: 'https://example.com/dev', folderPath: 'Bookmarks Bar/Development', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b201' },
       { id: 202, title: 'Root Item', url: 'https://example.com/root', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b202' }
     ];
@@ -192,7 +155,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
       { id: '5', title: 'Sports', path: 'Other Bookmarks/Community/Sports', depth: 2 }
     ];
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       // Direct + subfolders of Bookmarks Bar
       { id: 301, title: 'Bar Direct', url: 'https://example.com/bar-direct', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b301' },
       { id: 302, title: 'Bar Dev', url: 'https://example.com/bar-dev', folderPath: 'Bookmarks Bar/Development', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b302' },
@@ -226,7 +189,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
   });
 
   it('should toggle individual bookmark selection correctly when checkbox is clicked', async () => {
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 101, title: 'Item 1', url: 'https://example.com/1', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b1' },
       { id: 102, title: 'Item 2', url: 'https://example.com/2', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b2' }
     ];
@@ -264,7 +227,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
   });
 
   it('should wrap bulk action bar in bulk-action-sticky-wrapper inside results-wrapper for sticky scroll follow', async () => {
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 101, title: 'Item 1', url: 'https://example.com/1', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b1' }
     ];
 
@@ -291,7 +254,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
       { id: '1', title: 'Bookmarks Bar', path: 'Bookmarks Bar', depth: 0 },
       { id: '2', title: 'Development', path: 'Bookmarks Bar/Development', depth: 1 }
     ];
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 101, title: 'Item 1', url: 'https://example.com/1', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b1' },
       { id: 102, title: 'Item 2', url: 'https://example.com/2', folderPath: 'Bookmarks Bar/Development', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b2' }
     ];
@@ -341,11 +304,11 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
     const { BookmarkManager } = await import('../../src/lib/bookmarks/bookmark-manager');
     const removeBookmarkSpy = vi.spyOn(BookmarkManager, 'removeBookmark').mockResolvedValue(undefined as any);
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 1, title: 'Archived 1', url: 'https://example.com/1', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b1' },
       { id: 2, title: 'Non-Archived 2', url: 'https://example.com/2', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b2' }
     ];
-    mockData.archivedPages = [{ id: 10, bookmarkId: 1, url: 'https://example.com/1', title: 'Archived 1', htmlBlob: new Blob() }];
+    dbMock.stores.archivedPages = [{ id: 10, bookmarkId: 1, url: 'https://example.com/1', title: 'Archived 1', htmlBlob: new Blob() }];
 
     const comp: any = new BookmarkList({
       target,
@@ -391,11 +354,11 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
     const { BookmarkManager } = await import('../../src/lib/bookmarks/bookmark-manager');
     const removeBookmarkSpy = vi.spyOn(BookmarkManager, 'removeBookmark').mockResolvedValue(undefined as any);
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 1, title: 'Archived 1', url: 'https://example.com/1', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b1' },
       { id: 2, title: 'Non-Archived 2', url: 'https://example.com/2', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b2' }
     ];
-    mockData.archivedPages = [{ id: 10, bookmarkId: 1, url: 'https://example.com/1', title: 'Archived 1', htmlBlob: new Blob() }];
+    dbMock.stores.archivedPages = [{ id: 10, bookmarkId: 1, url: 'https://example.com/1', title: 'Archived 1', htmlBlob: new Blob() }];
 
     const comp: any = new BookmarkList({
       target,
@@ -438,7 +401,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
     const toastSpy = vi.spyOn(toastStoreModule, 'showToast').mockImplementation(() => {});
     const sendMessageSpy = (globalThis as any).browser.runtime.sendMessage as ReturnType<typeof vi.fn>;
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 1, title: 'Item 1', url: 'https://example.com/1', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b1' },
       { id: 2, title: 'Item 2', url: 'https://example.com/2', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b2' }
     ];
@@ -474,7 +437,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
     sendMessageSpy.mockClear();
 
     // folderPath '' = directly under system root -> 51 uncategorized bookmarks based on isUncategorizedBookmark
-    mockData.bookmarks = Array.from({ length: 51 }, (_, i) => ({
+    dbMock.stores.bookmarks = Array.from({ length: 51 }, (_, i) => ({
       id: i + 1,
       title: `Item ${i + 1}`,
       url: `https://example.com/${i + 1}`,
@@ -509,7 +472,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
     const sendMessageSpy = (globalThis as any).browser.runtime.sendMessage as ReturnType<typeof vi.fn>;
     sendMessageSpy.mockClear();
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 1, title: 'Item 1', url: 'https://example.com/1', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b1' },
       { id: 2, title: 'Item 2', url: 'https://example.com/2', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b2' }
     ];
@@ -548,7 +511,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
     const sendMessageSpy = (globalThis as any).browser.runtime.sendMessage as ReturnType<typeof vi.fn>;
     sendMessageSpy.mockClear();
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 1, title: 'Item 1', url: 'https://example.com/1', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b1' },
       { id: 2, title: 'Item 2', url: 'https://example.com/2', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b2' }
     ];
@@ -600,7 +563,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
     const sendMessageSpy = (globalThis as any).browser.runtime.sendMessage as ReturnType<typeof vi.fn>;
     sendMessageSpy.mockClear();
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 77, title: 'Error Item', url: 'https://example.com/err', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b77', aiStatus: 'error' }
     ];
 
@@ -638,7 +601,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
       confidence: 0.9
     });
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 88, title: 'Edit Test Item', url: 'https://example.com/edit', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b88', description: '' }
     ];
 
@@ -680,15 +643,15 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
     const { BookmarkManager } = await import('../../src/lib/bookmarks/bookmark-manager');
     const ensureFolderSpy = vi.spyOn(BookmarkManager, 'ensureFolderPath').mockResolvedValue({ id: 'f-created', path: '기타 북마크/개발/프론트' });
     const updateBookmarkSpy = vi.spyOn(BookmarkManager, 'updateBookmark').mockImplementation(async (id: number, data: any) => {
-      const idx = mockData.bookmarks.findIndex(b => b.id === id);
+      const idx = dbMock.stores.bookmarks.findIndex(b => b.id === id);
       if (idx !== -1) {
-        mockData.bookmarks[idx] = { ...mockData.bookmarks[idx], ...data };
+        dbMock.stores.bookmarks[idx] = { ...dbMock.stores.bookmarks[idx], ...data };
       }
     });
 
     (globalThis as any).browser.bookmarks.move = vi.fn().mockResolvedValue({ id: 'b501' });
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       {
         id: 501,
         title: 'Cross Root Item',
@@ -781,7 +744,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
       return {};
     });
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       {
         id: 601,
         title: 'Bulk Cross Item',
@@ -826,7 +789,7 @@ describe('BookmarkList.svelte - Folder Filter Options & Selection', () => {
       { id: '5', title: '뉴스', path: 'Other Bookmarks/뉴스', parentId: '3', depth: 1 }
     ];
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       // 3 items in Bookmarks Bar/Community
       { id: 701, title: 'Bar Comm 1', url: 'https://example.com/bar-1', folderPath: 'Bookmarks Bar/커뮤니티', createdAt: 3000, visitCount: 0, bookmarkId: 'b701' },
       { id: 702, title: 'Bar Comm 2', url: 'https://example.com/bar-2', folderPath: 'Bookmarks Bar/커뮤니티', createdAt: 2000, visitCount: 0, bookmarkId: 'b702' },
@@ -879,18 +842,16 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     target = document.body;
-    mockData.bookmarks = [];
-    mockData.archivedPages = [];
-    mockData.settings = {};
+    dbMock.reset();
     storageListeners.length = 0;
     (globalThis as any).browser.runtime.sendMessage = vi.fn(async () => ({ ok: true }));
   });
 
   it('should show [아카이브 보기] button without cloud icon for bookmark with local archive', async () => {
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 101, title: 'Local Archived Page', url: 'https://example.com/local', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b101', syncId: 'sync-101' }
     ];
-    mockData.archivedPages = [
+    dbMock.stores.archivedPages = [
       { id: 1, bookmarkId: 101, url: 'https://example.com/local', htmlBlob: new Blob(['<html></html>']), fileSize: 100, archivedAt: Date.now() }
     ];
 
@@ -905,11 +866,11 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
   });
 
   it('should show [아카이브 보기] button with cloud icon for bookmark in cloud index cache only', async () => {
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 102, title: 'Cloud Only Page', url: 'https://example.com/cloud', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b102', syncId: 'sync-102' }
     ];
-    mockData.archivedPages = []; // No local archive
-    mockData.settings = {
+    dbMock.stores.archivedPages = []; // No local archive
+    dbMock.stores.settings = {
       cloud_archive_index: [
         { syncId: 'sync-102', bookmarkId: 'b102', url: 'https://example.com/cloud', title: 'Cloud Only Page', fileName: 'sync-102.html', fileSize: 500, format: 'html', archivedAt: Date.now() }
       ]
@@ -929,11 +890,11 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
   });
 
   it('should show [아카이브] button for bookmark with neither local nor cloud archive', async () => {
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 103, title: 'No Archive Page', url: 'https://example.com/none', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b103', syncId: 'sync-103' }
     ];
-    mockData.archivedPages = [];
-    mockData.settings = { cloud_archive_index: [] };
+    dbMock.stores.archivedPages = [];
+    dbMock.stores.settings = { cloud_archive_index: [] };
 
     const comp: any = new BookmarkList({ target, props: { folders: [] } });
     await comp.loadBookmarks();
@@ -947,9 +908,9 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
 
   it('should request on-demand download via background message and open viewer on success', async () => {
     const bookmark = { id: 104, title: 'Download Me', url: 'https://example.com/dl', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b104', syncId: 'sync-104' };
-    mockData.bookmarks = [bookmark];
-    mockData.archivedPages = [];
-    mockData.settings = {
+    dbMock.stores.bookmarks = [bookmark];
+    dbMock.stores.archivedPages = [];
+    dbMock.stores.settings = {
       cloud_archive_index: [
         { syncId: 'sync-104', bookmarkId: 'b104', url: 'https://example.com/dl', title: 'Download Me', fileName: 'sync-104.html', fileSize: 500, format: 'html', archivedAt: Date.now() }
       ]
@@ -957,7 +918,7 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
 
     const sendMessageMock = vi.fn(async (msg: any) => {
       if (msg.type === 'ARCHIVE_DOWNLOAD_ON_DEMAND') {
-        mockData.archivedPages.push({
+        dbMock.stores.archivedPages.push({
           id: 10,
           bookmarkId: 104,
           url: 'https://example.com/dl',
@@ -987,14 +948,14 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
     });
 
     // After success, local archive is loaded
-    expect(mockData.archivedPages.length).toBe(1);
+    expect(dbMock.stores.archivedPages.length).toBe(1);
   });
 
   it('should handle on-demand download failure and reset loading state', async () => {
     const bookmark = { id: 105, title: 'Fail DL', url: 'https://example.com/fail', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b105', syncId: 'sync-105' };
-    mockData.bookmarks = [bookmark];
-    mockData.archivedPages = [];
-    mockData.settings = {
+    dbMock.stores.bookmarks = [bookmark];
+    dbMock.stores.archivedPages = [];
+    dbMock.stores.settings = {
       cloud_archive_index: [
         { syncId: 'sync-105', bookmarkId: 'b105', url: 'https://example.com/fail', title: 'Fail DL', fileName: 'sync-105.html', fileSize: 500, format: 'html', archivedAt: Date.now() }
       ]
@@ -1028,9 +989,9 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
 
   it('should show [아카이브 보기] button and download by URL fallback when bookmark lacks syncId', async () => {
     const bookmark = { id: 106, title: 'No SyncId Page', url: 'https://example.com/url-match', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b106' };
-    mockData.bookmarks = [bookmark];
-    mockData.archivedPages = [];
-    mockData.settings = {
+    dbMock.stores.bookmarks = [bookmark];
+    dbMock.stores.archivedPages = [];
+    dbMock.stores.settings = {
       cloud_archive_index: [
         { syncId: 'sync-cloud-matched', bookmarkId: 'b999', url: 'https://example.com/url-match', title: 'Cloud Page', fileName: 'sync-cloud-matched.html', fileSize: 600, format: 'html', archivedAt: Date.now() }
       ]
@@ -1038,7 +999,7 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
 
     const sendMessageMock = vi.fn(async (msg: any) => {
       if (msg.type === 'ARCHIVE_DOWNLOAD_ON_DEMAND') {
-        mockData.archivedPages.push({
+        dbMock.stores.archivedPages.push({
           id: 11,
           bookmarkId: 106,
           url: 'https://example.com/url-match',
@@ -1046,10 +1007,10 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
           fileSize: 600,
           archivedAt: Date.now()
         });
-        return { ok: true, page: mockData.archivedPages[0] };
+        return { ok: true, page: dbMock.stores.archivedPages[0] };
       }
       if (msg.type === 'ARCHIVE_INDEX_REFRESH') {
-        return { ok: true, entries: mockData.settings.cloud_archive_index };
+        return { ok: true, entries: dbMock.stores.settings.cloud_archive_index };
       }
       return { ok: true };
     });
@@ -1074,9 +1035,9 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
 
   it('should update cloud archive maps and display archive button when ARCHIVE_INDEX_REFRESH responds', async () => {
     const bookmark = { id: 107, title: 'Refresh Page', url: 'https://example.com/refresh-target', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b107', syncId: 'sync-107' };
-    mockData.bookmarks = [bookmark];
-    mockData.archivedPages = [];
-    mockData.settings = { cloud_archive_index: [] }; // initially empty cache
+    dbMock.stores.bookmarks = [bookmark];
+    dbMock.stores.archivedPages = [];
+    dbMock.stores.settings = { cloud_archive_index: [] }; // initially empty cache
 
     const sendMessageMock = vi.fn(async (msg: any) => {
       if (msg.type === 'ARCHIVE_INDEX_REFRESH') {
@@ -1105,11 +1066,11 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
   it('should switch to Save Archive button immediately when a synced archive is deleted', async () => {
     vi.stubGlobal('confirm', vi.fn(() => true));
     const bookmark = { id: 109, title: 'Synced Archive Delete Test', url: 'https://example.com/sync-del', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b109', syncId: 'sync-109' };
-    mockData.bookmarks = [bookmark];
-    mockData.archivedPages = [
+    dbMock.stores.bookmarks = [bookmark];
+    dbMock.stores.archivedPages = [
       { id: 99, bookmarkId: 109, url: 'https://example.com/sync-del', htmlBlob: new Blob(['test']), fileSize: 100, archivedAt: Date.now() }
     ];
-    mockData.settings = {
+    dbMock.stores.settings = {
       cloud_archive_index: [
         { syncId: 'sync-109', bookmarkId: 'b109', url: 'https://example.com/sync-del', title: 'Synced Archive Delete Test', fileName: 'sync-109.html', fileSize: 100, format: 'html', archivedAt: Date.now() }
       ]
@@ -1129,7 +1090,7 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
     await tick();
 
     // Verify cloud cache is cleared and button is now save archive (not view archive)
-    expect(mockData.settings.cloud_archive_index).toEqual([]);
+    expect(dbMock.stores.settings.cloud_archive_index).toEqual([]);
     actionButtons = Array.from(document.querySelectorAll('.card-actions button'));
     archiveBtn = actionButtons.find(b => b.textContent?.includes('아카이브 보기'));
     expect(archiveBtn).toBeUndefined();
@@ -1139,8 +1100,8 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
 
   it('should update saving state on archive_capture_state and reload archive map on archive_capture_last_update', async () => {
     const bookmark = { id: 108, title: 'Live Archive Page', url: 'https://example.com/live', folderPath: 'Bookmarks Bar', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b108', syncId: 'sync-108' };
-    mockData.bookmarks = [bookmark];
-    mockData.archivedPages = [];
+    dbMock.stores.bookmarks = [bookmark];
+    dbMock.stores.archivedPages = [];
 
     const comp: any = new BookmarkList({ target, props: { folders: [] } });
     await comp.loadBookmarks();
@@ -1164,7 +1125,7 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
     expect(saveBtn).toBeDefined();
 
     // 3. Mock archive completion in DB
-    mockData.archivedPages = [{ id: 1, bookmarkId: 108, url: 'https://example.com/live', htmlBlob: new Blob(['test']), fileSize: 10, archivedAt: Date.now() }];
+    dbMock.stores.archivedPages = [{ id: 1, bookmarkId: 108, url: 'https://example.com/live', htmlBlob: new Blob(['test']), fileSize: 10, archivedAt: Date.now() }];
 
     // Storage event: archive_capture_state cleared + archive_capture_last_update fired
     for (const listener of storageListeners) {
@@ -1192,7 +1153,7 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
       { id: 203, title: 'Timeout Link', url: 'https://example.com/timeout', folderPath: 'Bookmarks Bar', createdAt: Date.now(), bookmarkId: 'b203' },
       { id: 204, title: '404 Dead Link', url: 'https://example.com/404', folderPath: 'Bookmarks Bar', createdAt: Date.now(), bookmarkId: 'b204' }
     ];
-    mockData.bookmarks = [...testBookmarks];
+    dbMock.stores.bookmarks = [...testBookmarks];
 
     const { bulkScanController } = await import('../../src/lib/bulk-scan-controller');
     const startSpy = vi.spyOn(bulkScanController, 'start').mockImplementation((ids, onComplete) => {
@@ -1240,7 +1201,7 @@ describe('BookmarkList.svelte - On-demand cloud archive UI', () => {
   });
 
   it('대시보드 태그 드릴다운(?tag=...) 단일 소비 및 replaceState URL 정리', async () => {
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 301, title: 'TS Docs', url: 'https://ts.dev', tags: ['typescript', 'docs'] },
       { id: 302, title: 'Svelte Docs', url: 'https://svelte.dev', tags: ['svelte'] }
     ];

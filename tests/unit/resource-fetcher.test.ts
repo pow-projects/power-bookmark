@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   fetchResourceAsDataUri,
   blobToDataUrl,
@@ -8,10 +8,6 @@ import {
 
 describe('resource-fetcher', () => {
   const originalFetch = global.fetch;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
 
   afterEach(() => {
     global.fetch = originalFetch;

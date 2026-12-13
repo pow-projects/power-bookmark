@@ -236,7 +236,6 @@ async function sendMessage(message: any, sender: any = {}): Promise<any> {
 
 describe('Background tabs.onUpdated policy compliance', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     tabsOnUpdatedListeners.length = 0;
     runtimeOnMessageListeners.length = 0;
     mockDbCount.mockResolvedValue(1);
@@ -306,7 +305,6 @@ describe('Background tabs.onUpdated policy compliance', () => {
 
 describe('Incognito IPC Message Handlers', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     tabsOnUpdatedListeners.length = 0;
     runtimeOnMessageListeners.length = 0;
     mockExtensionCreatedBookmarkIds.clear();

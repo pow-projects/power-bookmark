@@ -86,7 +86,6 @@ function setupGlobals() {
 
 describe('Archive Queue (lib/archive/archive-queue.ts)', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     setupGlobals();
     _resetArchiveQueueForTest();
     _resetTaskIndicatorsForTest();

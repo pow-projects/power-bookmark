@@ -43,10 +43,6 @@ vi.mock('../../src/lib/db', () => {
 });
 
 describe('Stats Tracker', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it('should call stats.add on recordVisit', async () => {
     vi.mocked(db.bookmarks.where).mockReturnValue({
       equals: vi.fn().mockReturnValue({

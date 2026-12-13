@@ -16,13 +16,10 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { stores, mockAdapter, mockBookmarkGetTree } = vi.hoisted(() => {
-  const stores = {
-    bookmarks: [] as any[],
-    archivedPages: [] as any[],
-    settings: new Map<string, any>(),
-    nextBookmarkId: 1
-  };
+const {
+  mockAdapter,
+  mockBookmarkGetTree
+} = vi.hoisted(() => {
   const mockAdapter = {
     readFile: vi.fn(),
     writeFile: vi.fn(),
@@ -35,69 +32,17 @@ const { stores, mockAdapter, mockBookmarkGetTree } = vi.hoisted(() => {
     revoke: vi.fn(),
     listFiles: vi.fn()
   };
-  return { stores, mockAdapter, mockBookmarkGetTree: vi.fn() };
+  return { mockAdapter, mockBookmarkGetTree: vi.fn() };
 });
 
-function makeTable(key: 'bookmarks' | 'archivedPages') {
-  const getArr = () => stores[key];
-  const table: any = {};
-  table.where = (idx: string) => ({
-    equals(val: any) {
-      return {
-        first: async () => getArr().find((r: any) => r[idx] === val),
-        toArray: async () => getArr().filter((r: any) => r[idx] === val),
-        delete: async () => {
-          const arr = getArr();
-          for (let i = arr.length - 1; i >= 0; i--) {
-            if (arr[i][idx] === val) arr.splice(i, 1);
-          }
-        }
-      };
-    }
-  });
-  table.first = async () => getArr()[0];
-  table.toArray = async () => [...getArr()];
-  table.get = async (id: number) => getArr().find((r: any) => r.id === id);
-  table.put = async (row: any) => {
-    const arr = getArr();
-    const id = row.id ?? stores.nextBookmarkId++;
-    const idx = arr.findIndex((r: any) => r.id === id);
-    if (idx >= 0) arr[idx] = { ...row, id };
-    else arr.push({ ...row, id });
-    return id;
-  };
-  table.add = async (row: any) => {
-    const id = stores.nextBookmarkId++;
-    getArr().push({ ...row, id });
-    return id;
-  };
-  table.update = async (id: number, changes: any) => {
-    const arr = getArr();
-    const idx = arr.findIndex((r: any) => r.id === id);
-    if (idx >= 0) Object.assign(arr[idx], changes);
-  };
-  table.delete = async (id: number) => {
-    const arr = getArr();
-    const idx = arr.findIndex((r: any) => r.id === id);
-    if (idx >= 0) arr.splice(idx, 1);
-  };
-  return table;
-}
-
-vi.mock('../../src/lib/db', () => {
-  const mockDb: any = {
-    bookmarks: makeTable('bookmarks'),
-    archivedPages: makeTable('archivedPages'),
-    syncState: { put: vi.fn(), toArray: async () => [] },
-    settings: {
-      get: async (key: string) => ({ value: stores.settings.get(key) }),
-      put: async (item: { key: string; value: any }) => { stores.settings.set(item.key, item.value); },
-      delete: async (key: string) => { stores.settings.delete(key); }
-    },
-    transaction: async (_m: string, _t: any, fn: () => Promise<void>) => { await fn(); }
-  };
-  return { db: mockDb, default: mockDb };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
 });
+
+import { dbMockAutoId } from '../helpers/db-mock';
+
+const { stores } = dbMockAutoId;
 
 vi.mock('../../src/lib/sync/sync-engine', () => ({
   SyncEngine: {
@@ -130,7 +75,7 @@ function cloudIndexBlob(entries: any[]): Blob {
   return new Blob([JSON.stringify({ version: 1, entries, updatedAt: 1000 })], { type: 'application/json' });
 }
 
-function findIndexWrite(entriesWritten: boolean): { call: any[] } | undefined {
+function findIndexWrite(): { call: any[] } | undefined {
   const call = mockAdapter.writeBinaryFile.mock.calls.find((c: any[]) => c[0] === 'archives/index.json');
   return call ? { call } : undefined;
 }
@@ -141,7 +86,6 @@ describe('완전 초기화 후 클라우드 아카이브 소실 회귀 (archive-
     stores.archivedPages = [];
     stores.settings.clear();
     stores.nextBookmarkId = 1;
-    vi.clearAllMocks();
     stores.settings.set('sync_archive_to_cloud', true);
   });
 
@@ -162,12 +106,14 @@ describe('완전 초기화 후 클라우드 아카이브 소실 회귀 (archive-
 
       await syncPendingArchives();
 
-      // Contract 1: Cloud archive files must not be deleted
-      expect(mockAdapter.deleteFile).not.toHaveBeenCalledWith('archives/sync-cloud-keep.html');
-      // Contract 2: Tombstone (deleted:true) must not be recorded in index entries
-      const idx = findIndexWrite(true);
+      // Contract 1: S1 has no deletion intent, so nothing may be deleted at all
+      expect(mockAdapter.deleteFile).not.toHaveBeenCalled();
+      // Contract 2: no entry may be tombstoned. An idempotent index rewrite is allowed; a wrong
+      // `deleted:true` is not, and skipping the write cannot hide it because the array stays empty.
+      const idx = findIndexWrite();
       if (idx) {
-        await expect(idx.call[1].text()).resolves.not.toContain('"deleted":true');
+        const written = JSON.parse(await idx.call[1].text());
+        expect(written.entries.filter((e: any) => e.deleted)).toEqual([]);
       }
     });
   });
@@ -190,7 +136,7 @@ describe('완전 초기화 후 클라우드 아카이브 소실 회귀 (archive-
       await syncPendingArchives();
 
       expect(mockAdapter.deleteFile).toHaveBeenCalledWith('archives/sync-deliberate.html');
-      const idx = findIndexWrite(true);
+      const idx = findIndexWrite();
       expect(idx).toBeDefined();
       await expect(idx!.call[1].text()).resolves.toContain('"deleted":true');
     });

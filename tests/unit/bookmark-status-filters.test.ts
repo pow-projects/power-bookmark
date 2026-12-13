@@ -3,40 +3,12 @@ import { tick } from 'svelte';
 import BookmarkFilterBar from '../../src/components/management/bookmarks/BookmarkFilterBar.svelte';
 import { bulkScanController } from '../../src/lib/bulk-scan-controller';
 
-const { mockData, dbMock } = vi.hoisted(() => {
-  const data = { bookmarks: [] as any[], archivedPages: [] as any[], settings: {} as Record<string, any> };
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => data.bookmarks),
-      get: vi.fn(async (id: number) => data.bookmarks.find((b) => b.id === id)),
-      update: vi.fn(async () => {}),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: async () => undefined, delete: async () => {} })) })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}) })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => data.archivedPages),
-      where: vi.fn(() => ({
-        equals: vi.fn((val: any) => ({
-          first: async () => data.archivedPages.find((a) => a.bookmarkId === val),
-          delete: async () => {}
-        }))
-      }))
-    },
-    settings: {
-      get: vi.fn(async (key: string) => (data.settings[key] !== undefined ? { key, value: data.settings[key] } : undefined)),
-      put: vi.fn(async (item: { key: string; value: any }) => {
-        data.settings[item.key] = item.value;
-      })
-    }
-  };
-  return { mockData: data, dbMock: mock };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
 });
 
-vi.mock('../../src/lib/db', () => ({
-  db: dbMock,
-  default: dbMock
-}));
+import { dbMock } from '../helpers/db-mock';
 
 vi.stubGlobal('browser', {
   i18n: {
@@ -69,9 +41,7 @@ describe('Bookmark Status & Category Filters', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     target = document.body;
-    mockData.bookmarks = [];
-    mockData.archivedPages = [];
-    mockData.settings = {};
+    dbMock.reset();
     bulkScanController.reset();
   });
 
@@ -248,7 +218,7 @@ describe('Bookmark Status & Category Filters', () => {
     ];
 
     it('should filter bookmarks with no description (no-desc)', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: {
@@ -277,7 +247,7 @@ describe('Bookmark Status & Category Filters', () => {
     });
 
     it('should filter bookmarks with no tags (no-tags)', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: {
@@ -303,7 +273,7 @@ describe('Bookmark Status & Category Filters', () => {
     });
 
     it('should filter uncategorized bookmarks in default root folder (uncategorized)', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: {
@@ -329,7 +299,7 @@ describe('Bookmark Status & Category Filters', () => {
     });
 
     it('should filter broken bookmarks (broken)', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: {
@@ -356,7 +326,7 @@ describe('Bookmark Status & Category Filters', () => {
     });
 
     it('should filter dead bookmarks (dead / 404)', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: {
@@ -381,7 +351,7 @@ describe('Bookmark Status & Category Filters', () => {
     });
 
     it('should respect live scan healthResults over cached httpStatus in filters', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: {
@@ -420,7 +390,7 @@ describe('Bookmark Status & Category Filters', () => {
     });
 
     it('should support compound filters with broken status and search / tag', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: {
@@ -451,7 +421,7 @@ describe('Bookmark Status & Category Filters', () => {
     });
 
     it('should clear all filters and restore full list when clear button is clicked', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: {

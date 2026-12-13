@@ -72,7 +72,6 @@ vi.mock('../../src/lib/db', () => {
 
 describe('badge-manager', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     setupBrowserMock();
     _resetTaskIndicatorsForTest();
     stores.bookmarks = [];

@@ -16,15 +16,8 @@ const {
   mockEnqueueAiJob,
   mockIsAiConfigured,
   mockGetAiSettings,
-  stores,
   txState
 } = vi.hoisted(() => {
-  const stores = {
-    bookmarks: [] as any[],
-    archivedPages: [] as any[],
-    settings: new Map<string, any>(),
-    nextBookmarkId: 1
-  };
   const txState = {
     inTransaction: false
   };
@@ -44,7 +37,6 @@ const {
     mockEnqueueAiJob: vi.fn(),
     mockIsAiConfigured: vi.fn(),
     mockGetAiSettings: vi.fn(),
-    stores,
     txState
   };
 });
@@ -79,76 +71,17 @@ function setupBrowserGlobal(includeImportEvents = true) {
   vi.stubGlobal('browser', browserMock);
 }
 
-vi.mock('../../src/lib/db', () => {
-  function makeTable(tableKey: 'bookmarks' | 'archivedPages') {
-    const getArr = () => stores[tableKey];
-    const table: any = {};
-
-    table.where = (idx: string) => ({
-      equals(val: any) {
-        return {
-          first: async () => getArr().find((r: any) => r[idx] === val),
-          delete: async () => {
-            const arr = getArr();
-            for (let i = arr.length - 1; i >= 0; i--) {
-              if (arr[i][idx] === val) arr.splice(i, 1);
-            }
-          },
-          toArray: async () => getArr().filter((r: any) => r[idx] === val),
-          count: async () => getArr().filter((r: any) => r[idx] === val).length
-        };
-      }
-    });
-
-    table.first = async () => undefined;
-    table.toArray = async () => [...getArr()];
-    table.count = async () => getArr().length;
-    table.add = async (row: any) => {
-      const id = stores.nextBookmarkId++;
-      const arr = getArr();
-      arr.push({ ...row, id });
-      return id;
-    };
-    table.get = async (id: number) => getArr().find((r: any) => r.id === id);
-    table.update = async (id: number, changes: any) => {
-      const arr = getArr();
-      const idx = arr.findIndex((r: any) => r.id === id);
-      if (idx >= 0) Object.assign(arr[idx], changes);
-    };
-    table.delete = async (id: number) => {
-      const arr = getArr();
-      const idx = arr.findIndex((r: any) => r.id === id);
-      if (idx >= 0) arr.splice(idx, 1);
-    };
-    table.clear = async () => {
-      stores[tableKey].length = 0;
-    };
-
-    return table;
-  }
-
-  const mockDb: any = {
-    bookmarks: makeTable('bookmarks'),
-    archivedPages: makeTable('archivedPages'),
-    settings: {
-      get: async (key: string) => ({ value: stores.settings.get(key) }),
-      put: async (item: { key: string; value: any }) => {
-        stores.settings.set(item.key, item.value);
-      },
-      clear: async () => stores.settings.clear()
-    },
-    transaction: async (_mode: string, _tables: any, fn: () => Promise<any>) => {
-      txState.inTransaction = true;
-      try {
-        return await fn();
-      } finally {
-        txState.inTransaction = false;
-      }
-    }
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  dbMockAutoId.hooks.onTransaction = (active: boolean) => {
+    txState.inTransaction = active;
   };
-
-  return { db: mockDb, default: mockDb };
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
 });
+
+import { dbMockAutoId } from '../helpers/db-mock';
+
+const { stores } = dbMockAutoId;
 
 vi.mock('../../src/lib/archive/archive-queue', () => ({
   enqueueArchiveJob: (...args: any[]) => {
@@ -176,6 +109,7 @@ vi.mock('../../src/lib/sync/tombstones', () => ({
 }));
 
 import { BookmarkManager } from '../../src/lib/bookmarks/bookmark-manager';
+import { enqueueArchiveJob } from '../../src/lib/archive/archive-queue';
 
 describe('Browser Native Bookmark Auto-Archive Integration', () => {
   let onCreatedCallback: (id: string, node: any) => Promise<void>;
@@ -183,14 +117,11 @@ describe('Browser Native Bookmark Auto-Archive Integration', () => {
   let onImportEndedCallback: () => void;
 
   beforeEach(() => {
-    vi.clearAllMocks();
     setupBrowserGlobal(true);
     BookmarkManager._resetForTest();
 
-    stores.bookmarks = [];
-    stores.archivedPages = [];
-    stores.settings.clear();
-    stores.nextBookmarkId = 1;
+    dbMockAutoId.reset();
+    txState.inTransaction = false;
 
     mockBookmarkGetTree.mockResolvedValue([
       {
@@ -579,5 +510,58 @@ describe('Browser Native Bookmark Auto-Archive Integration', () => {
 
     expect(mockTabsSendMessage).toHaveBeenCalled();
     expect(mockEnqueueArchiveJob).not.toHaveBeenCalled();
+  });
+
+  describe('Live-tab trigger matches YouTube URL forms (shorts tab vs watch bookmark)', () => {
+    // A `youtube.com/shorts/<id>` tab and a `watch?v=<id>` bookmark are the same video. The generic
+    // normalizer cannot see that, so before `isSameYouTubeVideo` the live-tab branch never matched
+    // for Shorts: the archive job still ran, but with `htmlSource: undefined` — a silently empty
+    // capture instead of the real rendered page.
+    it('captures the rendered page for a watch bookmark created from a shorts tab', async () => {
+      stores.settings.set('auto_archive', true);
+      mockTabsQuery.mockResolvedValue([{ id: 77, url: 'https://www.youtube.com/shorts/hJ_GExjUaLE' }]);
+      mockTabsSendMessage.mockResolvedValue({ html: '<html><body>Shorts rendered content</body></html>' });
+
+      await onCreatedCallback('node-form-mismatch', {
+        id: 'node-form-mismatch',
+        title: 'Watch Form',
+        url: 'https://www.youtube.com/watch?v=hJ_GExjUaLE',
+        parentId: '1',
+        dateAdded: Date.now()
+      });
+
+      expect(mockTabsSendMessage).toHaveBeenCalledWith(77, { type: 'EXTRACT_HTML', autoScroll: false });
+      const callArg = mockEnqueueArchiveJob.mock.calls[0][0];
+      expect(callArg.bookmarkId).toBe(1);
+      expect(callArg.htmlSource).toBe('<html><body>Shorts rendered content</body></html>');
+    });
+
+    it('never pulls page content from a different YouTube video open in the active tab', async () => {
+      stores.settings.set('auto_archive', true);
+      mockTabsQuery.mockResolvedValue([{ id: 78, url: 'https://www.youtube.com/shorts/otherID1234' }]);
+      mockTabsSendMessage.mockResolvedValue({ html: '<html><body>Other video content</body></html>' });
+
+      await onCreatedCallback('node-other-video', {
+        id: 'node-other-video',
+        title: 'Different Video',
+        url: 'https://www.youtube.com/watch?v=hJ_GExjUaLE',
+        parentId: '1',
+        dateAdded: Date.now()
+      });
+
+      // No cross-tab capture: the unmatched tab is never asked for HTML.
+      expect(mockTabsSendMessage).not.toHaveBeenCalled();
+      const callArg = mockEnqueueArchiveJob.mock.calls[0][0];
+      expect(callArg.htmlSource).toBeUndefined();
+    });
+  });
+
+  it('guard fires when enqueueArchiveJob is called inside a transaction (positive control)', async () => {
+    await expect(
+      dbMockAutoId.db.transaction('rw', dbMockAutoId.db.bookmarks, async () => {
+        enqueueArchiveJob({ bookmarkId: 1 } as any);
+      })
+    ).rejects.toThrow('VIOLATION');
+    expect(txState.inTransaction).toBe(false);
   });
 });

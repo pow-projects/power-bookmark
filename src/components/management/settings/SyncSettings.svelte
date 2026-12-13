@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { syncStatus, setSyncProvider, triggerManualSync, refreshSyncStatus } from '../../../lib/sync/sync-status-store';
+  import { syncStatus, setSyncProvider, triggerManualSync, refreshSyncStatus, clearSyncAuthError, statusAppliesToProvider } from '../../../lib/sync/sync-status-store';
   import { SyncEngine } from '../../../lib/sync/sync-engine';
   import db from '../../../lib/db';
   import { showToast } from '../../../lib/ui/toast-store';
@@ -118,6 +118,16 @@
 
         syncArchiveToCloud = (await db.settings.get('sync_archive_to_cloud'))?.value ?? true;
 
+        // Provider-rejected credentials ('auth_error'): mirror the popup judgment so the settings page
+        // also asks the user to re-connect instead of showing "connected" for a dead token.
+        const lastSyncRecord = await db.syncState.orderBy('id').last();
+        if (lastSyncRecord?.status === 'auth_error' && statusAppliesToProvider(lastSyncRecord, provider)) {
+          if (provider === 'google-drive' || provider === 'google_drive') isGdriveConnected = false;
+          else if (provider === 'onedrive') isOnedriveConnected = false;
+          else if (provider === 'dropbox') isDropboxConnected = false;
+          else if (provider === 'webdav') isWebdavConnected = false;
+        }
+
         const intervalSetting = await db.settings.get('sync_interval_minutes');
         if (intervalSetting && Number.isFinite(Number(intervalSetting.value))) {
           syncInterval = Number(intervalSetting.value);
@@ -186,6 +196,7 @@
       const adapter = await SyncEngine.getAdapter();
       if (adapter) {
         await adapter.authenticate(true);
+        await clearSyncAuthError();
         await loadSettings();
         await refreshSyncStatus();
         SyncEngine.sync().catch((e) => console.error('Sync after connect failed:', e));
@@ -219,6 +230,7 @@
       const adapter = await SyncEngine.getAdapter();
       if (adapter) {
         await adapter.authenticate(true);
+        await clearSyncAuthError();
         await loadSettings();
         await refreshSyncStatus();
         SyncEngine.sync().catch((e) => console.error('Sync after connect failed:', e));
@@ -252,6 +264,7 @@
       const adapter = await SyncEngine.getAdapter();
       if (adapter) {
         await adapter.authenticate(true);
+        await clearSyncAuthError();
         await loadSettings();
         await refreshSyncStatus();
         SyncEngine.sync().catch((e) => console.error('Sync after connect failed:', e));
@@ -294,6 +307,7 @@
         await adapter.authenticate(true);
         isWebdavConnected = true;
         await db.settings.put({ key: 'webdav_connected', value: true });
+        await clearSyncAuthError();
         showToast(i18n.t('syncSettings.webdavConnected'), 'success');
       }
       await loadSettings();
@@ -304,8 +318,12 @@
         await loadSettings();
       });
     } catch (e: any) {
-      isWebdavConnected = false;
-      await db.settings.put({ key: 'webdav_connected', value: false });
+      // Transient failures (offline server, 5xx, timeout) do not invalidate the stored credentials;
+      // only an auth rejection means the saved credentials must be re-entered.
+      if (SyncEngine.isCredentialFailure(e)) {
+        isWebdavConnected = false;
+        await db.settings.put({ key: 'webdav_connected', value: false });
+      }
       lastAttemptedWebdav = '';
       showToast(i18n.t('syncSettings.webdavFailed', { error: e.message }), 'error');
     } finally {

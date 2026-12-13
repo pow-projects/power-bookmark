@@ -7,7 +7,6 @@ describe('ai-batch-controller.ts', () => {
   let toastSpy: any;
 
   beforeEach(() => {
-    vi.clearAllMocks();
     toastSpy = vi.spyOn(toastStore, 'showToast').mockImplementation(() => {});
     vi.stubGlobal('browser', {
       runtime: {

@@ -125,6 +125,11 @@ export function initSyncStatusStore(): () => void {
             providerSetting = await db.settings.get('sync_provider');
             const prov = providerSetting?.value || 'none';
             isConnected = await checkProviderConnected(prov);
+            // Stored credentials were rejected by the provider (e.g. revoked OAuth refresh token):
+            // the connection is unusable until the user re-connects, even though tokens remain.
+            if (syncRecord?.status === 'auth_error' && statusAppliesToProvider(syncRecord, prov)) {
+              isConnected = false;
+            }
           }
         } catch {
           // ignore transient DB errors during close or upgrade
@@ -139,7 +144,9 @@ export function initSyncStatusStore(): () => void {
           if (syncRecord) {
             lastSyncTime = syncRecord.lastSyncAt ? Number(syncRecord.lastSyncAt) : null;
             isSyncing = syncRecord.status === 'syncing';
-            isError = syncRecord.status === 'error';
+            isError =
+              (syncRecord.status === 'error' || syncRecord.status === 'auth_error') &&
+              statusAppliesToProvider(syncRecord, provider);
           }
           syncStatus.update((prev) => ({
             ...prev,
@@ -214,7 +221,7 @@ export async function refreshSyncStatus(): Promise<SyncStatusState> {
       if (syncRecord) {
         lastSyncTime = syncRecord.lastSyncAt ? Number(syncRecord.lastSyncAt) : null;
         isSyncing = syncRecord.status === 'syncing';
-        isError = syncRecord.status === 'error';
+        isError = syncRecord.status === 'error' || syncRecord.status === 'auth_error';
       }
     }
 
@@ -224,6 +231,14 @@ export async function refreshSyncStatus(): Promise<SyncStatusState> {
       const providerSetting = await db.settings.get('sync_provider');
       provider = providerSetting?.value || 'none';
       isConnected = await checkProviderConnected(provider);
+      if (syncRecord?.status === 'auth_error' && statusAppliesToProvider(syncRecord, provider)) {
+        isConnected = false;
+      }
+    }
+
+    // A row left behind by a previously configured provider must not flag the current one.
+    if (isError && !statusAppliesToProvider(syncRecord, provider)) {
+      isError = false;
     }
 
     let isCoolingDown = false;
@@ -260,6 +275,38 @@ export async function refreshSyncStatus(): Promise<SyncStatusState> {
     };
     syncStatus.set(errState);
     return errState;
+  }
+}
+
+/** Providers are stored both as 'google-drive' and the legacy 'google_drive'. */
+export function sameProvider(a?: string, b?: string): boolean {
+  if (!a || !b) return false;
+  return a.replace(/_/g, '-') === b.replace(/_/g, '-');
+}
+
+/**
+ * True when a syncState row belongs to the given provider. Legacy rows without a provider are
+ * treated as applying (fail-safe: the UI should still surface a rejection).
+ */
+export function statusAppliesToProvider(record: { provider?: string } | null | undefined, provider?: string): boolean {
+  if (!record?.provider) return true;
+  return sameProvider(record.provider, provider);
+}
+
+/**
+ * Clears the provider-rejected marker ('auth_error') after a successful interactive re-connect.
+ * The stale row is DELETED rather than marked 'idle': an 'idle' row would count as a successful
+ * sync in SyncEngine's isFirstSync calculation, faking a sync that never happened. The next real
+ * sync writes its own row.
+ */
+export async function clearSyncAuthError(): Promise<void> {
+  try {
+    if (typeof db === 'undefined' || !db.syncState) return;
+    const record = await db.syncState.get(1);
+    if (record?.status !== 'auth_error') return;
+    await db.syncState.delete(1);
+  } catch (e) {
+    console.warn('Failed to clear sync auth error state:', e);
   }
 }
 

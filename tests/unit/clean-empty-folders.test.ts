@@ -1,47 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { tick } from 'svelte';
 
-const { mockData, dbMock } = vi.hoisted(() => {
-  const data = { bookmarks: [] as any[], archivedPages: [] as any[], tombstones: [] as any[] };
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => data.bookmarks),
-      get: vi.fn(async (id: number) => data.bookmarks.find(b => b.id === id)),
-      add: vi.fn(async (b: any) => { data.bookmarks.push(b); return b.id; }),
-      update: vi.fn(async (id: number, payload: any) => {
-        const idx = data.bookmarks.findIndex(b => b.id === id);
-        if (idx !== -1) data.bookmarks[idx] = { ...data.bookmarks[idx], ...payload };
-      }),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: async () => undefined, delete: async () => {} })) })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}) })),
-      delete: vi.fn(async () => {}),
-      bulkAdd: vi.fn(async () => {}),
-      bulkPut: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => data.archivedPages),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ delete: async () => {} })) }))
-    },
-    tombstones: {
-      toArray: vi.fn(async () => data.tombstones),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ delete: async () => {} })) }))
-    },
-    syncState: {
-      get: vi.fn(async () => undefined),
-      put: vi.fn(async () => {})
-    },
-    settings: {
-      get: vi.fn(async () => undefined)
-    },
-    transaction: vi.fn(async (_mode: any, ...args: any[]) => {
-      const cb = args[args.length - 1];
-      if (typeof cb === 'function') return await cb();
-    })
-  };
-  return { mockData: data, dbMock: mock };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
 });
 
-vi.mock('../../src/lib/db', () => ({ db: dbMock, default: dbMock }));
+import { dbMock } from '../helpers/db-mock';
 
 const storageListeners: any[] = [];
 let removeTreeCalls: string[] = [];
@@ -88,8 +53,8 @@ const sleep = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
 describe('Clean Empty Folders Feature', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
-    mockData.bookmarks = [];
-    mockData.archivedPages = [];
+    dbMock.stores.bookmarks = [];
+    dbMock.stores.archivedPages = [];
     removeTreeCalls = [];
     treeMock = [];
     setupBrowserMock();

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { detectCharset, decodeResponseHtml, fetchHtmlWithCharset } from '../../src/lib/archive/fetch-with-charset';
 
 describe('detectCharset', () => {
@@ -45,10 +45,6 @@ describe('decodeResponseHtml', () => {
 });
 
 describe('fetchHtmlWithCharset', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it('fetch 후 성공적인 응답을 디코딩하여 반환한다', async () => {
     const globalFetch = global.fetch;
     const eucKrBytes = new Uint8Array([0xc5, 0xd7, 0xbd, 0xba, 0xc6, 0xae]);

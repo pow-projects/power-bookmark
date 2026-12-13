@@ -1,6 +1,7 @@
 import { shouldSkipIframe } from '../lib/archive/archive-sanitizer';
 import { isVideoEmbedUrl } from '../lib/archive/video-embed-helper';
 import { autoScrollToLoadDeferredContent, prepareLiveDomForCapture } from '../lib/archive/live-dom-preparer';
+import { isYouTubeUrl, extractYouTubeFromDom } from '../lib/archive/youtube-extractor';
 import type { ExtractedPagePayload, ExtractionType } from '../lib/ai/types';
 
 export default defineContentScript({
@@ -70,6 +71,18 @@ export default defineContentScript({
 
     function extractPageContent(): ExtractedPagePayload {
       const url = location.href;
+
+      if (isYouTubeUrl(url)) {
+        try {
+          const ytPayload = extractYouTubeFromDom(document, url);
+          if (ytPayload && ytPayload.textContent && ytPayload.textContent.trim().length >= 20) {
+            return ytPayload;
+          }
+        } catch (e) {
+          console.warn('[content] YouTube DOM extraction fallback:', e);
+        }
+      }
+
       const metaDescription = getMetaDescription();
 
       // Extract body innerText after stripping noise (scripts/styles/nav/header/footer/forms/sidebars)

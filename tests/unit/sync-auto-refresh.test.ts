@@ -1,66 +1,12 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { tick } from 'svelte';
 
-const { mockData, dbMock } = vi.hoisted(() => {
-  const data = {
-    bookmarks: [] as any[],
-    archivedPages: [] as any[],
-    settings: {} as Record<string, any>,
-    syncState: [] as any[]
-  };
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => [...data.bookmarks]),
-      get: vi.fn(async (id: number) => data.bookmarks.find((b) => b.id === id)),
-      update: vi.fn(async (id: number, payload: any) => {
-        const idx = data.bookmarks.findIndex((b) => b.id === id);
-        if (idx !== -1) {
-          data.bookmarks[idx] = { ...data.bookmarks[idx], ...payload };
-        }
-      }),
-      where: vi.fn(() => ({
-        equals: vi.fn(() => ({
-          first: async () => undefined,
-          delete: async () => {}
-        }))
-      })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}) })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => [...data.archivedPages]),
-      where: vi.fn(() => ({
-        equals: vi.fn((val: any) => ({
-          first: async () => data.archivedPages.find((a) => a.bookmarkId === val),
-          delete: async () => {}
-        }))
-      }))
-    },
-    settings: {
-      get: vi.fn(async (key: string) =>
-        data.settings[key] !== undefined ? { key, value: data.settings[key] } : undefined
-      ),
-      put: vi.fn(async (item: { key: string; value: any }) => {
-        data.settings[item.key] = item.value;
-      })
-    },
-    syncState: {
-      toArray: vi.fn(async () => [...data.syncState]),
-      orderBy: () => ({
-        last: async () => data.syncState[data.syncState.length - 1] || null
-      }),
-      put: vi.fn(async (record: any) => {
-        data.syncState.push(record);
-      })
-    }
-  };
-  return { mockData: data, dbMock: mock };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
 });
 
-vi.mock('../../src/lib/db', () => ({
-  db: dbMock,
-  default: dbMock
-}));
+import { dbMock } from '../helpers/db-mock';
 
 vi.mock('../../src/lib/ai/ai-summarizer', () => ({
   isAiConfigured: vi.fn(async () => false),
@@ -142,7 +88,7 @@ describe('Bookmark List Auto-Refresh on Sync & Bookmark Updates', () => {
     document.body.innerHTML = '';
     target = document.createElement('div');
     document.body.appendChild(target);
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       {
         id: 1,
         syncId: 'sync-1',
@@ -171,7 +117,7 @@ describe('Bookmark List Auto-Refresh on Sync & Bookmark Updates', () => {
 
   it('updates screen automatically when sync-resolved custom event is dispatched', async () => {
     // Simulate sync adding a new bookmark into DB
-    mockData.bookmarks.push({
+    dbMock.stores.bookmarks.push({
       id: 2,
       syncId: 'sync-2',
       title: 'Synced Bookmark from Cloud',
@@ -193,7 +139,7 @@ describe('Bookmark List Auto-Refresh on Sync & Bookmark Updates', () => {
   });
 
   it('updates screen automatically when bookmarks-updated custom event is dispatched', async () => {
-    mockData.bookmarks.push({
+    dbMock.stores.bookmarks.push({
       id: 3,
       syncId: 'sync-3',
       title: 'Browser Created Bookmark',
@@ -212,7 +158,7 @@ describe('Bookmark List Auto-Refresh on Sync & Bookmark Updates', () => {
   });
 
   it('updates screen automatically when browser.storage sync_last_completed changes', async () => {
-    mockData.bookmarks.push({
+    dbMock.stores.bookmarks.push({
       id: 4,
       syncId: 'sync-4',
       title: 'Background Synced Bookmark',
@@ -232,7 +178,7 @@ describe('Bookmark List Auto-Refresh on Sync & Bookmark Updates', () => {
   });
 
   it('updates screen automatically when browser.runtime message BOOKMARKS_UPDATED is received', async () => {
-    mockData.bookmarks.push({
+    dbMock.stores.bookmarks.push({
       id: 5,
       syncId: 'sync-5',
       title: 'Message Synced Bookmark',

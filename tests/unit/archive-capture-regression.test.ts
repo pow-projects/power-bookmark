@@ -21,40 +21,18 @@ import { tick } from 'svelte';
 // mimicking actual storage.local contract.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const { mockData, dbMock, mockIsAiConfigured, archiveBookmark, fetchHtmlWithCharset, showToast, storageStore } = vi.hoisted(() => {
-  const data = { bookmarks: [] as any[], archivedPages: [] as any[] };
+const { mockIsAiConfigured, archiveBookmark, fetchHtmlWithCharset, showToast, storageStore } = vi.hoisted(() => {
   const storageStore: Record<string, any> = {};
 
-  const db = {
-    bookmarks: {
-      toArray: vi.fn(async () => data.bookmarks),
-      get: vi.fn(async (id: number) => data.bookmarks.find(b => b.id === id)),
-      update: vi.fn(async () => {}),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: async () => undefined, delete: async () => {} })) })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}) })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => data.archivedPages),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ delete: async () => {} })) }))
-    },
-    settings: {
-      get: vi.fn(async () => undefined)
-    }
-  };
-
-  return {
-    mockData: data,
-    dbMock: db,
-    mockIsAiConfigured: vi.fn(async () => false),
-    archiveBookmark: vi.fn(),
-    fetchHtmlWithCharset: vi.fn(),
-    showToast: vi.fn(),
-    storageStore
-  };
+  return { mockIsAiConfigured: vi.fn(async () => false), archiveBookmark: vi.fn(), fetchHtmlWithCharset: vi.fn(), showToast: vi.fn(), storageStore };
 });
 
-vi.mock('../../src/lib/db', () => ({ db: dbMock, default: dbMock }));
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
+});
+
+import { dbMock } from '../helpers/db-mock';
 vi.mock('../../src/lib/ai/ai-summarizer', () => ({
   isAiConfigured: mockIsAiConfigured,
   analyzeContent: vi.fn(async () => ({ summary: '', category: '', suggestedFolderId: null, suggestedFolderName: '', isNewFolderRecommended: false, tags: [], confidence: 0 }))
@@ -122,8 +100,8 @@ describe('아카이브 캡처 새로고침/이탈 취소 방지 회귀 테스트
   beforeEach(() => {
     document.body.innerHTML = '';
     target = document.body;
-    mockData.bookmarks = [];
-    mockData.archivedPages = [];
+    dbMock.stores.bookmarks = [];
+    dbMock.stores.archivedPages = [];
     Object.keys(storageStore).forEach(k => delete storageStore[k]);
     archiveBookmark.mockReset();
     fetchHtmlWithCharset.mockReset();
@@ -140,7 +118,7 @@ describe('아카이브 캡처 새로고침/이탈 취소 방지 회귀 테스트
   // When capture is in progress, progress marker is recorded, and cleaned up after completion (success).
   //  -> Premise that re-entry right after refresh / right before completion can be identified by marker (core invariant).
   it('아카이브 실행 직후: 진행 마커가 기록되고, 완료 후 정리된다', async () => {
-    mockData.bookmarks = [makeBookmark(5)];
+    dbMock.stores.bookmarks = [makeBookmark(5)];
     fetchHtmlWithCharset.mockResolvedValue('<html>arch</html>');
     const deferred = makeDeferred<string>();
     archiveBookmark.mockImplementation(async () => { await deferred.promise; });
@@ -167,7 +145,7 @@ describe('아카이브 캡처 새로고침/이탈 취소 방지 회귀 테스트
 
   // Refresh right before completion: marker cleaned up even on failure, preventing infinite retries on re-entry.
   it('아카이브 실패(완료 직전 새로고침 대응): 마커가 정리되고 에러 토스트/통지가 남는다', async () => {
-    mockData.bookmarks = [makeBookmark(6)];
+    dbMock.stores.bookmarks = [makeBookmark(6)];
     fetchHtmlWithCharset.mockRejectedValue(new Error('net err')); // fetch failure -> no html -> capture fails
 
     const comp: any = new BookmarkList({ target, props: { folders: [] } });
@@ -192,7 +170,7 @@ describe('아카이브 캡처 새로고침/이탈 취소 방지 회귀 테스트
   // Duplicate clicks (single-flight): button changes to "Saving..." (disabled) while running,
   // preventing 2nd capture execution -> capture performed only once.
   it('중복 클릭: 진행 중이면 저장 중 버튼으로 바뀌어 캡처를 1회만 실행한다', async () => {
-    mockData.bookmarks = [makeBookmark(7)];
+    dbMock.stores.bookmarks = [makeBookmark(7)];
     fetchHtmlWithCharset.mockResolvedValue('<html>arch</html>');
     const deferred = makeDeferred<void>();
     archiveBookmark.mockImplementation(async () => { await deferred.promise; });
@@ -224,7 +202,7 @@ describe('아카이브 캡처 새로고침/이탈 취소 방지 회귀 테스트
   // Cross-context single-flight (T4): if another page is in progress (fresh marker),
   // archive request on this page is ignored and only info toast is displayed.
   it('다른 페이지 진행 중(신선한 마커): 이 페이지의 아카이브 요청을 무시하고 안내 토스트를 표시한다', async () => {
-    mockData.bookmarks = [makeBookmark(8)];
+    dbMock.stores.bookmarks = [makeBookmark(8)];
     fetchHtmlWithCharset.mockResolvedValue('<html>arch</html>');
     archiveBookmark.mockResolvedValue(undefined);
     // Pre-seed fresh marker indicating another context is in progress
@@ -246,7 +224,7 @@ describe('아카이브 캡처 새로고침/이탈 취소 방지 회귀 테스트
 
   // Normal refresh/back: do not leave marker if no archive is in progress.
   it('일반 새로고침(진행 중 아카이브 없음): 자동 캡처·마커가 없다', async () => {
-    mockData.bookmarks = [makeBookmark(9)];
+    dbMock.stores.bookmarks = [makeBookmark(9)];
     fetchHtmlWithCharset.mockResolvedValue('<html>arch</html>');
     archiveBookmark.mockResolvedValue(undefined);
 
@@ -262,7 +240,7 @@ describe('아카이브 캡처 새로고침/이탈 취소 방지 회귀 테스트
 
   // When new capture is manually executed with no marker after successful save, it runs once normally.
   it('정상 완료 후 재아카이브: 마커가 없어 새 캡처를 1회 수행한다', async () => {
-    mockData.bookmarks = [makeBookmark(10)];
+    dbMock.stores.bookmarks = [makeBookmark(10)];
     fetchHtmlWithCharset.mockResolvedValue('<html>arch</html>');
     archiveBookmark.mockResolvedValue(undefined);
 
@@ -286,7 +264,7 @@ describe('아카이브 캡처 새로고침/이탈 취소 방지 회귀 테스트
   // -> quietly lost if peer refreshes (the exact bug this feature aimed to prevent).
   // Spec: clear must only execute when matching its own bookmarkId.
   it('다른 페이지가 진행 마커를 덮어쓴 뒤 내 캡처가 끝나면 상대 마커가 유지된다 (소유권 clear 수정 검증)', async () => {
-    mockData.bookmarks = [makeBookmark(5)];
+    dbMock.stores.bookmarks = [makeBookmark(5)];
     fetchHtmlWithCharset.mockResolvedValue('<html>arch</html>');
     const deferred = makeDeferred<string>();
     archiveBookmark.mockImplementation(async () => { await deferred.promise; });

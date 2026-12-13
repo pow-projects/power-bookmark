@@ -38,7 +38,7 @@
   class:collapsed
   on:click={toggleTheme}
   aria-label={i18n.t('theme.toggleAria')}
-  title={collapsed ? (theme === 'light' ? i18n.t('theme.switchToDark') : i18n.t('theme.switchToLight')) : undefined}
+  data-tooltip={collapsed ? (theme === 'light' ? i18n.t('theme.switchToDark') : i18n.t('theme.switchToLight')) : undefined}
 >
   {#if theme === 'light'}
     <Icon name="moon" size={18} />

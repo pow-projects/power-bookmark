@@ -74,6 +74,46 @@ export function createHttpError(status: number, message: string): Error {
   return err;
 }
 
+/** OAuth error codes meaning the stored refresh token/client credentials can no longer be used. */
+const REAUTH_ERROR_CODE_RE = /invalid_grant|invalid_client|invalid_token|unauthorized_client|consent_required|interaction_required/i;
+
+/**
+ * Builds the error for a failed OAuth token request (code exchange or refresh).
+ *
+ * The provider's raw body is bounded to a short `error`/`error_description` (proxies may answer with
+ * large HTML pages) so the UI/logs never receive the full response. `needsReauth` marks the failures
+ * that only a new interactive consent (re-entering the client secret / re-connecting) can fix.
+ *
+ * Deliberately does NOT attach a 401/403 `status`: the archive retry layer treats 'auth' errors by
+ * calling `adapter.authenticate(true)`, which would open an interactive consent window from a
+ * background sync. Re-auth stays a user-initiated action driven by the UI.
+ */
+export type OAuthCredentialError = Error & { needsReauth?: boolean };
+
+export function createOAuthCredentialError(prefix: string, rawBody: string): OAuthCredentialError {
+  let detail = '';
+  try {
+    const parsed = JSON.parse(rawBody);
+    // Keep both the machine code (e.g. invalid_grant) and the human description: the code is what
+    // decides whether re-authorization is required.
+    detail = [parsed?.error, parsed?.error_description]
+      .filter((v: unknown) => typeof v === 'string' && v.length > 0)
+      .join(' - ')
+      .slice(0, 200);
+  } catch {
+    detail = String(rawBody || '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120);
+  }
+  const err: OAuthCredentialError = new Error(detail ? `${prefix}: ${detail}` : prefix);
+  if (detail && REAUTH_ERROR_CODE_RE.test(detail)) {
+    err.needsReauth = true;
+  }
+  return err;
+}
+
 /**
  * Shared helper converting Blob to ArrayBuffer.
  * (Used because WebDAV v5 `putFileContents` acceptance of Blob/ArrayBuffer varies by version,

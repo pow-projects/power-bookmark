@@ -8,16 +8,8 @@ const {
   mockBookmarkUpdate,
   mockBookmarkSearch,
   mockBookmarkRemove,
-  mockEnsureFolderPath,
-  stores
+  mockEnsureFolderPath
 } = vi.hoisted(() => {
-  const stores = {
-    bookmarks: [] as any[],
-    archivedPages: [] as any[],
-    syncState: [] as any[],
-    settings: new Map<string, any>(),
-    nextBookmarkId: 1
-  };
   return {
     mockBookmarkCreate: vi.fn(),
     mockBookmarkGet: vi.fn(),
@@ -26,8 +18,7 @@ const {
     mockBookmarkUpdate: vi.fn(),
     mockBookmarkSearch: vi.fn(),
     mockBookmarkRemove: vi.fn(),
-    mockEnsureFolderPath: vi.fn(),
-    stores
+    mockEnsureFolderPath: vi.fn()
   };
 });
 
@@ -53,83 +44,14 @@ vi.stubGlobal('browser', {
   }
 });
 
-vi.mock('../../src/lib/db', () => {
-  function makeTable(tableKey: 'bookmarks' | 'archivedPages' | 'syncState') {
-    const getArr = () => stores[tableKey];
-    const table: any = {};
-
-    table.where = (idx: string) => ({
-      equals(val: any) {
-        return {
-          first: async () => getArr().find((r: any) => r[idx] === val),
-          delete: async () => {
-            const arr = getArr();
-            for (let i = arr.length - 1; i >= 0; i--) {
-              if (arr[i][idx] === val) arr.splice(i, 1);
-            }
-          },
-          toArray: async () => getArr().filter((r: any) => r[idx] === val),
-          count: async () => getArr().filter((r: any) => r[idx] === val).length
-        };
-      }
-    });
-
-    table.first = async () => getArr()[0];
-    table.toArray = async () => [...getArr()];
-    table.count = async () => getArr().length;
-    table.add = async (row: any) => {
-      const id = stores.nextBookmarkId++;
-      const arr = getArr();
-      arr.push({ ...row, id });
-      return id;
-    };
-    table.put = async (row: any) => {
-      const arr = getArr();
-      const id = row.id ?? stores.nextBookmarkId++;
-      const existingIdx = arr.findIndex((r: any) => r.id === id);
-      if (existingIdx >= 0) {
-        arr[existingIdx] = { ...row, id };
-      } else {
-        arr.push({ ...row, id });
-      }
-      return id;
-    };
-    table.get = async (id: number) => getArr().find((r: any) => r.id === id);
-    table.update = async (id: number, changes: any) => {
-      const arr = getArr();
-      const idx = arr.findIndex((r: any) => r.id === id);
-      if (idx >= 0) Object.assign(arr[idx], changes);
-    };
-    table.delete = async (id: number) => {
-      const arr = getArr();
-      const idx = arr.findIndex((r: any) => r.id === id);
-      if (idx >= 0) arr.splice(idx, 1);
-    };
-    table.toCollection = () => ({
-      modify: async (fn: (r: any) => void) => {
-        for (const row of [...getArr()]) await fn(row);
-      }
-    });
-
-    return table;
-  }
-
-  const mockDb: any = {
-    bookmarks: makeTable('bookmarks'),
-    archivedPages: makeTable('archivedPages'),
-    syncState: makeTable('syncState'),
-    settings: {
-      get: async (key: string) => ({ value: stores.settings.get(key) }),
-      put: async (item: { key: string; value: any }) => { stores.settings.set(item.key, item.value); },
-      delete: async (key: string) => { stores.settings.delete(key); }
-    },
-    transaction: async (_mode: string, _table: any, fn: () => Promise<void>) => {
-      await fn();
-    }
-  };
-
-  return { db: mockDb, default: mockDb };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
 });
+
+import { dbMockAutoId } from '../helpers/db-mock';
+
+const { stores } = dbMockAutoId;
 
 vi.mock('../../src/lib/bookmarks/badge-manager', () => ({
   setSyncingIndicator: vi.fn()
@@ -172,13 +94,8 @@ import { BookmarkManager } from '../../src/lib/bookmarks/bookmark-manager';
 
 describe('SyncEngine folderPath synchronization', () => {
   beforeEach(() => {
-    stores.bookmarks = [];
-    stores.archivedPages = [];
-    stores.syncState = [];
-    stores.settings.clear();
+    dbMockAutoId.reset();
     stores.settings.set('sync_provider', 'google-drive');
-    stores.nextBookmarkId = 1;
-    vi.clearAllMocks();
     SyncEngine.resetAdapter();
 
     vi.spyOn(BookmarkManager, 'syncAll').mockImplementation(async () => {});
@@ -1157,7 +1074,6 @@ describe('SyncEngine 3-Tier Timestamp & syncedAt isolation', () => {
     stores.syncState = [];
     stores.settings.clear();
     stores.settings.set('sync_provider', 'google-drive');
-    vi.clearAllMocks();
   });
 
   it('동기화 성공 시 로컬 레코드에 syncedAt이 기록되고, 클라우드 페이로드에는 syncedAt이 제외된다', async () => {
@@ -1697,7 +1613,6 @@ describe('SyncEngine sync interval and alarm schedule configuration', () => {
     stores.syncState = [];
     stores.settings.clear();
     stores.settings.set('sync_provider', 'google-drive');
-    vi.clearAllMocks();
   });
 
   describe('getSyncInterval', () => {
@@ -1869,7 +1784,6 @@ describe('SyncEngine sync interval and alarm schedule configuration', () => {
       stores.syncState = [];
       stores.settings.clear();
       stores.nextBookmarkId = 1;
-      vi.clearAllMocks();
       SyncEngine.resetAdapter();
       vi.spyOn(BookmarkManager, 'syncAll').mockImplementation(async () => {});
     });
@@ -1882,9 +1796,44 @@ describe('SyncEngine sync interval and alarm schedule configuration', () => {
 
       await expect(SyncEngine.sync()).rejects.toThrow('ECONNREFUSED');
       expect(mockAdapter.writeFile).not.toHaveBeenCalled();
-      expect(stores.settings.get('webdav_connected')).toBe(false);
+      // Network/transient failures must not invalidate the stored credentials (a browser update
+      // fires a sync while the network may still be down).
+      expect(stores.settings.get('webdav_connected')).toBe(true);
       const syncStatus = stores.syncState.find((s: any) => s.id === 1);
       expect(syncStatus?.status).toBe('error');
+    });
+
+    it('readFile 실패가 인증 오류(401)면 webdav_connected를 false로 기록한다', async () => {
+      stores.settings.set('sync_provider', 'webdav');
+      stores.settings.set('webdav_connected', true);
+      mockAdapter.readFile.mockRejectedValueOnce({ status: 401, message: 'Unauthorized' });
+
+      await expect(SyncEngine.sync()).rejects.toThrow();
+      expect(stores.settings.get('webdav_connected')).toBe(false);
+      const syncStatus = stores.syncState.find((s: any) => s.id === 1);
+      // 자격증명이 거부된 상태는 재연결이 필요하므로 auth_error로 구분해 UI가 CTA를 노출한다
+      expect(syncStatus?.status).toBe('auth_error');
+    });
+
+    it('자격증명 거부(needsReauth)는 auth_error 상태로 기록한다', async () => {
+      stores.settings.set('sync_provider', 'webdav');
+      stores.settings.set('webdav_connected', true);
+      const reauthErr: any = new Error('Google Drive refresh token exchange failed: invalid_grant');
+      reauthErr.needsReauth = true;
+      mockAdapter.readFile.mockRejectedValueOnce(reauthErr);
+
+      await expect(SyncEngine.sync()).rejects.toThrow('invalid_grant');
+      expect(stores.settings.get('webdav_connected')).toBe(false);
+      expect(stores.syncState.find((s: any) => s.id === 1)?.status).toBe('auth_error');
+    });
+
+    it('자격증명 복호화 실패는 인증 오류로 취급하여 webdav_connected를 false로 기록한다', async () => {
+      stores.settings.set('sync_provider', 'webdav');
+      stores.settings.set('webdav_connected', true);
+      mockAdapter.readFile.mockRejectedValueOnce(new Error('Failed to decrypt credential: bad key'));
+
+      await expect(SyncEngine.sync()).rejects.toThrow();
+      expect(stores.settings.get('webdav_connected')).toBe(false);
     });
 
     it('readFile 실패 시 404 에러면 새 클라우드 파일 생성으로 간주하고 계속 진행한다', async () => {
@@ -1898,5 +1847,20 @@ describe('SyncEngine sync interval and alarm schedule configuration', () => {
       await expect(SyncEngine.sync()).resolves.toBeUndefined();
       expect(mockAdapter.writeFile).toHaveBeenCalled();
     });
+  });
+});
+
+describe('SyncEngine.isCredentialFailure', () => {
+  it('인증 거부(401/403)와 자격증명 복호화 실패를 자격증명 무효로 판정한다', () => {
+    expect(SyncEngine.isCredentialFailure({ status: 401, message: 'Unauthorized' })).toBe(true);
+    expect(SyncEngine.isCredentialFailure({ status: 403, message: 'Forbidden' })).toBe(true);
+    expect(SyncEngine.isCredentialFailure(new Error('Failed to decrypt credential: OperationError'))).toBe(true);
+    expect(SyncEngine.isCredentialFailure({ needsReauth: true })).toBe(true);
+  });
+
+  it('네트워크/서버/일반 오류는 자격증명을 유지한다', () => {
+    expect(SyncEngine.isCredentialFailure(new TypeError('fetch failed'))).toBe(false);
+    expect(SyncEngine.isCredentialFailure({ status: 500, message: 'Internal Server Error' })).toBe(false);
+    expect(SyncEngine.isCredentialFailure(new Error('ECONNREFUSED connect to http://localhost:8085'))).toBe(false);
   });
 });

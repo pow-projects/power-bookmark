@@ -11,15 +11,8 @@ const {
   mockOnCreatedAddListener,
   mockOnRemovedAddListener,
   mockOnChangedAddListener,
-  mockOnMovedAddListener,
-  stores
+  mockOnMovedAddListener
 } = vi.hoisted(() => {
-  const stores = {
-    bookmarks: [] as any[],
-    archivedPages: [] as any[],
-    settings: new Map<string, any>(),
-    nextBookmarkId: 1
-  };
   return {
     mockBookmarkCreate: vi.fn(),
     mockBookmarkGet: vi.fn(),
@@ -31,8 +24,7 @@ const {
     mockOnCreatedAddListener: vi.fn(),
     mockOnRemovedAddListener: vi.fn(),
     mockOnChangedAddListener: vi.fn(),
-    mockOnMovedAddListener: vi.fn(),
-    stores
+    mockOnMovedAddListener: vi.fn()
   };
 });
 
@@ -53,98 +45,14 @@ vi.stubGlobal('browser', {
   tabs: { create: vi.fn() }
 });
 
-vi.mock('../../src/lib/db', () => {
-  function makeTable(tableKey: 'bookmarks' | 'archivedPages') {
-    const getArr = () => stores[tableKey];
-    const table: any = {};
-
-    table.where = (idx: string) => ({
-      equals(val: any) {
-        return {
-          first: async () => getArr().find((r: any) => r[idx] === val),
-          delete: async () => {
-            const arr = getArr();
-            for (let i = arr.length - 1; i >= 0; i--) {
-              if (arr[i][idx] === val) arr.splice(i, 1);
-            }
-          },
-          toArray: async () => getArr().filter((r: any) => r[idx] === val),
-          count: async () => getArr().filter((r: any) => r[idx] === val).length
-        };
-      },
-      startsWith(prefix: string) {
-        return {
-          toArray: async () => getArr().filter((r: any) => typeof r[idx] === 'string' && r[idx].startsWith(prefix))
-        };
-      }
-    });
-
-    table.first = async () => undefined;
-    table.toArray = async () => [...getArr()];
-    table.count = async () => getArr().length;
-    table.each = async (fn: (r: any) => void) => {
-      for (const row of [...getArr()]) await fn(row);
-    };
-    table.add = async (row: any) => {
-      const id = stores.nextBookmarkId++;
-      const arr = getArr();
-      arr.push({ ...row, id });
-      return id;
-    };
-    table.get = async (id: number) => getArr().find((r: any) => r.id === id);
-    table.update = async (id: number, changes: any) => {
-      const arr = getArr();
-      const idx = arr.findIndex((r: any) => r.id === id);
-      if (idx >= 0) Object.assign(arr[idx], changes);
-    };
-    table.put = async (row: any) => {
-      const arr = getArr();
-      const idx = arr.findIndex((r: any) => (row.id !== undefined && r.id === row.id) || (row.syncId && r.syncId === row.syncId));
-      if (idx >= 0) {
-        arr[idx] = { ...arr[idx], ...row };
-        return arr[idx].id;
-      }
-      const id = row.id ?? stores.nextBookmarkId++;
-      arr.push({ ...row, id });
-      return id;
-    };
-    table.delete = async (id: number) => {
-      const arr = getArr();
-      const idx = arr.findIndex((r: any) => r.id === id);
-      if (idx >= 0) arr.splice(idx, 1);
-    };
-    table.bulkPut = async (rows: any[]) => {
-      for (const r of rows) await table.put(r);
-    };
-    table.filter = (predicate: (r: any) => boolean) => ({
-      toArray: async () => getArr().filter(predicate),
-      count: async () => getArr().filter(predicate).length,
-      first: async () => getArr().find(predicate)
-    });
-
-    return table;
-  }
-
-  const mockDb: any = {
-    bookmarks: makeTable('bookmarks'),
-    archivedPages: makeTable('archivedPages'),
-    settings: {
-      get: vi.fn(async (key: string) => stores.settings.get(key)),
-      set: vi.fn(async (key: string, val: any) => stores.settings.set(key, val)),
-      put: vi.fn(async (val: any) => stores.settings.set(val.key, val.value))
-    },
-    syncState: {
-      get: vi.fn(async () => undefined),
-      put: vi.fn(async () => {})
-    },
-    transaction: async (_mode: string, ...args: any[]) => {
-      const fn = args[args.length - 1];
-      return fn();
-    }
-  };
-
-  return { db: mockDb, default: mockDb };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
 });
+
+import { dbMockAutoId } from '../helpers/db-mock';
+
+const { stores } = dbMockAutoId;
 
 import { BookmarkManager } from '../../src/lib/bookmarks/bookmark-manager';
 
@@ -152,11 +60,7 @@ describe('BookmarkManager.renameFolder', () => {
   let mockTree: any[] = [];
 
   beforeEach(() => {
-    stores.bookmarks = [];
-    stores.archivedPages = [];
-    stores.settings.clear();
-    stores.nextBookmarkId = 1;
-    vi.clearAllMocks();
+    dbMockAutoId.reset();
     (BookmarkManager as any).isListening = false;
 
     mockTree = [

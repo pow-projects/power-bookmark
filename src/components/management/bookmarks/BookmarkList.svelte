@@ -257,7 +257,6 @@
       if (crossRootSectionEl) {
         await crossRootSectionEl.sync(false);
       }
-
       // Auto-open archive viewer modal once on initial load if archiveId parameter is in URL
       if (!_initialArchiveOpened && typeof window !== 'undefined') {
         const urlParams = new URLSearchParams(window.location.search);
@@ -1128,7 +1127,7 @@
                 on:toggleSelect={(e) => handleToggleSelect(e.detail.bookmarkId)}
                 on:openUrl={(e) => BookmarkManager.openBookmark(e.detail.url)}
                 on:openArchive={(e) => handleOpenArchive(e.detail.bookmark)}
-                on:saveArchive={(e) => handleSaveArchive(e.detail.bookmark)}
+                  on:saveArchive={(e) => handleSaveArchive(e.detail.bookmark)}
                 on:edit={(e) => modalsEl?.openEdit(e.detail.bookmark)}
                 on:delete={(e) => modalsEl?.openDeleteSingle(e.detail.bookmarkId)}
                 on:retryAi={(e) => retrySingleAi(e.detail.bookmark, folders, isAiCategorizing || isAiSummarizing)}

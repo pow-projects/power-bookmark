@@ -2,46 +2,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
 
-const { mockData, dbMock } = vi.hoisted(() => {
-  const data = { bookmarks: [] as any[], archivedPages: [] as any[] };
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => data.bookmarks),
-      get: vi.fn(async (id: number) => data.bookmarks.find(b => b.id === id)),
-      add: vi.fn(async (b: any) => {
-        const id = data.bookmarks.length + 1;
-        data.bookmarks.push({ ...b, id });
-        return id;
-      }),
-      update: vi.fn(async (id: number, payload: any) => {
-        const idx = data.bookmarks.findIndex(b => b.id === id);
-        if (idx !== -1) data.bookmarks[idx] = { ...data.bookmarks[idx], ...payload };
-      }),
-      where: vi.fn((key: string) => ({
-        equals: vi.fn((val: any) => ({
-          first: async () => data.bookmarks.find(b => b[key] === val),
-          delete: async () => { data.bookmarks = data.bookmarks.filter(b => b[key] !== val); }
-        })),
-        anyOf: vi.fn((vals: any[]) => ({
-          toArray: async () => data.bookmarks.filter(b => vals.includes(b[key]))
-        }))
-      })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}) })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => data.archivedPages),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ delete: async () => {} })) }))
-    },
-    settings: {
-      get: vi.fn(async () => undefined)
-    },
-    transaction: vi.fn(async (_mode: string, _tables: any, fn: () => Promise<any>) => fn())
-  };
-  return { mockData: data, dbMock: mock };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
 });
 
-vi.mock('../../src/lib/db', () => ({ db: dbMock, default: dbMock }));
+import { dbMock } from '../helpers/db-mock';
 
 const storageListeners: any[] = [];
 const moveCalls: { bookmarkId: string; parentId: string }[] = [];
@@ -96,8 +62,8 @@ describe('Bookmark Drag & Drop onto Folder Tree', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     target = document.body;
-    mockData.bookmarks = [];
-    mockData.archivedPages = [];
+    dbMock.stores.bookmarks = [];
+    dbMock.stores.archivedPages = [];
     storageListeners.length = 0;
     moveCalls.length = 0;
     toasts.set([]);
@@ -109,7 +75,7 @@ describe('Bookmark Drag & Drop onto Folder Tree', () => {
   // =========================================================================
   describe('BookmarkManager.moveBookmarksToFolder', () => {
     it('moves single bookmark to target folder and updates browser & DB', async () => {
-      mockData.bookmarks = [
+      dbMock.stores.bookmarks = [
         { id: 101, bookmarkId: 'bm-1', title: 'Svelte', url: 'https://svelte.dev', folderPath: 'Bookmarks Bar', syncId: 'sync-1', modifiedAt: 1000 }
       ];
 
@@ -117,14 +83,14 @@ describe('Bookmark Drag & Drop onto Folder Tree', () => {
 
       expect(res.movedCount).toBe(1);
       expect(moveCalls).toContainEqual({ bookmarkId: 'bm-1', parentId: '2' });
-      const updated = mockData.bookmarks.find(b => b.id === 101);
+      const updated = dbMock.stores.bookmarks.find(b => b.id === 101);
       expect(updated.folderPath).toBe('Bookmarks Bar/개발');
       expect(updated.syncId).toBe('sync-1'); // syncId must be preserved
       expect(updated.modifiedAt).toBeGreaterThan(1000);
     });
 
     it('moves multiple bookmarks in batch to target folder', async () => {
-      mockData.bookmarks = [
+      dbMock.stores.bookmarks = [
         { id: 101, bookmarkId: 'bm-1', title: 'Svelte', url: 'https://svelte.dev', folderPath: 'Bookmarks Bar', syncId: 'sync-1' },
         { id: 102, bookmarkId: 'bm-2', title: 'React', url: 'https://react.dev', folderPath: 'Bookmarks Bar', syncId: 'sync-2' },
         { id: 103, bookmarkId: 'bm-3', title: 'Vue', url: 'https://vuejs.org', folderPath: 'Bookmarks Bar/개발', syncId: 'sync-3' }
@@ -137,12 +103,12 @@ describe('Bookmark Drag & Drop onto Folder Tree', () => {
       expect(moveCalls.length).toBe(2);
       expect(moveCalls).toContainEqual({ bookmarkId: 'bm-1', parentId: '2' });
       expect(moveCalls).toContainEqual({ bookmarkId: 'bm-2', parentId: '2' });
-      expect(mockData.bookmarks[0].folderPath).toBe('Bookmarks Bar/개발');
-      expect(mockData.bookmarks[1].folderPath).toBe('Bookmarks Bar/개발');
+      expect(dbMock.stores.bookmarks[0].folderPath).toBe('Bookmarks Bar/개발');
+      expect(dbMock.stores.bookmarks[1].folderPath).toBe('Bookmarks Bar/개발');
     });
 
     it('returns movedCount 0 when all bookmarks are already in target folder', async () => {
-      mockData.bookmarks = [
+      dbMock.stores.bookmarks = [
         { id: 101, bookmarkId: 'bm-1', title: 'Svelte', url: 'https://svelte.dev', folderPath: 'Bookmarks Bar/개발', syncId: 'sync-1' }
       ];
 
@@ -325,7 +291,7 @@ describe('Bookmark Drag & Drop onto Folder Tree', () => {
   // =========================================================================
   describe('BookmarkList drag & drop integration', () => {
     it('BookmarkList: handles dropBookmarks event, moves bookmarks, refreshes list, and clears selection', async () => {
-      mockData.bookmarks = [
+      dbMock.stores.bookmarks = [
         { id: 101, bookmarkId: 'bm-1', title: 'Svelte', url: 'https://svelte.dev', folderPath: 'Bookmarks Bar', syncId: 'sync-1' },
         { id: 102, bookmarkId: 'bm-2', title: 'React', url: 'https://react.dev', folderPath: 'Bookmarks Bar', syncId: 'sync-2' }
       ];

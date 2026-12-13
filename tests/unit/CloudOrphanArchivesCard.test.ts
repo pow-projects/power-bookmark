@@ -31,7 +31,6 @@ vi.stubGlobal('browser', undefined);
 
 describe('CloudOrphanArchivesCard component', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     document.body.innerHTML = '';
     vi.spyOn(window, 'confirm').mockReturnValue(true);
   });

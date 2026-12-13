@@ -14,15 +14,8 @@ const {
   mockEnqueueAiJob,
   mockIsAiConfigured,
   mockGetAiSettings,
-  stores,
   txState
 } = vi.hoisted(() => {
-  const stores = {
-    bookmarks: [] as any[],
-    archivedPages: [] as any[],
-    settings: new Map<string, any>(),
-    nextBookmarkId: 1
-  };
   const txState = {
     inTransaction: false
   };
@@ -40,7 +33,6 @@ const {
     mockEnqueueAiJob: vi.fn(),
     mockIsAiConfigured: vi.fn(),
     mockGetAiSettings: vi.fn(),
-    stores,
     txState
   };
 });
@@ -74,76 +66,17 @@ function setupBrowserGlobal(includeImportEvents = true) {
   vi.stubGlobal('browser', browserMock);
 }
 
-vi.mock('../../src/lib/db', () => {
-  function makeTable(tableKey: 'bookmarks' | 'archivedPages') {
-    const getArr = () => stores[tableKey];
-    const table: any = {};
-
-    table.where = (idx: string) => ({
-      equals(val: any) {
-        return {
-          first: async () => getArr().find((r: any) => r[idx] === val),
-          delete: async () => {
-            const arr = getArr();
-            for (let i = arr.length - 1; i >= 0; i--) {
-              if (arr[i][idx] === val) arr.splice(i, 1);
-            }
-          },
-          toArray: async () => getArr().filter((r: any) => r[idx] === val),
-          count: async () => getArr().filter((r: any) => r[idx] === val).length
-        };
-      }
-    });
-
-    table.first = async () => undefined;
-    table.toArray = async () => [...getArr()];
-    table.count = async () => getArr().length;
-    table.add = async (row: any) => {
-      const id = stores.nextBookmarkId++;
-      const arr = getArr();
-      arr.push({ ...row, id });
-      return id;
-    };
-    table.get = async (id: number) => getArr().find((r: any) => r.id === id);
-    table.update = async (id: number, changes: any) => {
-      const arr = getArr();
-      const idx = arr.findIndex((r: any) => r.id === id);
-      if (idx >= 0) Object.assign(arr[idx], changes);
-    };
-    table.delete = async (id: number) => {
-      const arr = getArr();
-      const idx = arr.findIndex((r: any) => r.id === id);
-      if (idx >= 0) arr.splice(idx, 1);
-    };
-    table.clear = async () => {
-      stores[tableKey].length = 0;
-    };
-
-    return table;
-  }
-
-  const mockDb: any = {
-    bookmarks: makeTable('bookmarks'),
-    archivedPages: makeTable('archivedPages'),
-    settings: {
-      get: async (key: string) => ({ value: stores.settings.get(key) }),
-      put: async (item: { key: string; value: any }) => {
-        stores.settings.set(item.key, item.value);
-      },
-      clear: async () => stores.settings.clear()
-    },
-    transaction: async (_mode: string, _tables: any, fn: () => Promise<any>) => {
-      txState.inTransaction = true;
-      try {
-        return await fn();
-      } finally {
-        txState.inTransaction = false;
-      }
-    }
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  dbMockAutoId.hooks.onTransaction = (active: boolean) => {
+    txState.inTransaction = active;
   };
-
-  return { db: mockDb, default: mockDb };
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
 });
+
+import { dbMockAutoId } from '../helpers/db-mock';
+
+const { stores } = dbMockAutoId;
 
 vi.mock('../../src/lib/ai/ai-queue', () => ({
   enqueueAiJob: (...args: any[]) => {
@@ -167,6 +100,7 @@ vi.mock('../../src/lib/sync/tombstones', () => ({
 }));
 
 import { BookmarkManager } from '../../src/lib/bookmarks/bookmark-manager';
+import { enqueueAiJob } from '../../src/lib/ai/ai-queue';
 
 describe('Browser Native Bookmark AI Integration', () => {
   let onCreatedCallback: (id: string, node: any) => Promise<void>;
@@ -174,14 +108,11 @@ describe('Browser Native Bookmark AI Integration', () => {
   let onImportEndedCallback: () => void;
 
   beforeEach(() => {
-    vi.clearAllMocks();
     setupBrowserGlobal(true);
     BookmarkManager._resetForTest();
 
-    stores.bookmarks = [];
-    stores.archivedPages = [];
-    stores.settings.clear();
-    stores.nextBookmarkId = 1;
+    dbMockAutoId.reset();
+    txState.inTransaction = false;
 
     mockBookmarkGetTree.mockResolvedValue([
       {
@@ -528,6 +459,15 @@ describe('Browser Native Bookmark AI Integration', () => {
 
     expect(mockEnqueueAiJob).toHaveBeenCalledTimes(1);
     // If enqueueAiJob was called inside db.transaction, the mock would have thrown an error.
+    expect(txState.inTransaction).toBe(false);
+  });
+
+  it('guard fires when enqueueAiJob is called inside a transaction (positive control)', async () => {
+    await expect(
+      dbMockAutoId.db.transaction('rw', dbMockAutoId.db.bookmarks, async () => {
+        enqueueAiJob({ bookmarkId: 1, kind: 'summary' } as any);
+      })
+    ).rejects.toThrow('VIOLATION');
     expect(txState.inTransaction).toBe(false);
   });
 });

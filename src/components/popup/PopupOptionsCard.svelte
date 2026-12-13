@@ -36,17 +36,23 @@
   }
 
   $: hasProvider = !!syncState.provider && syncState.provider !== 'none';
-  $: isConnected = hasProvider && (syncState.isConnected ?? false) && !syncState.error;
-  $: isError = hasProvider && (!isConnected || !!syncState.error);
+  // Connection reflects the stored credentials (SyncStatusState.isConnected), not the outcome of the
+  // last sync attempt. A transient failure — e.g. the sync fired while the browser was still updating
+  // and the network was not up yet — must not be rendered as "연결 안 됨".
+  $: isConnected = hasProvider && (syncState.isConnected ?? false);
+  $: hasSyncError = hasProvider && !!syncState.error;
+  $: isDisconnected = hasProvider && !isConnected;
   $: providerName = getProviderDisplayName(syncState.provider);
 
   $: syncTooltip = syncState.isSyncing
     ? i18n.t('popup.sync.tooltipSyncing')
-    : isConnected
-      ? i18n.t('popup.sync.tooltipConnected', { provider: providerName })
-      : isError
-        ? i18n.t('popup.sync.tooltipDisconnectedProvider', { provider: providerName })
-        : i18n.t('popup.sync.tooltipDisconnected');
+    : isDisconnected
+      ? i18n.t('popup.sync.tooltipDisconnectedProvider', { provider: providerName })
+      : hasSyncError
+        ? i18n.t('popup.sync.tooltipSyncError', { provider: providerName })
+        : isConnected
+          ? i18n.t('popup.sync.tooltipConnected', { provider: providerName })
+          : i18n.t('popup.sync.tooltipDisconnected');
 </script>
 
 <div class="options-container">
@@ -66,7 +72,18 @@
         </span>
         <span>{i18n.t('popup.sync.title')}</span>
       </button>
-      {#if isError && !syncState.isSyncing}
+      {#if hasSyncError && isConnected && !syncState.isSyncing}
+        <button
+          type="button"
+          class="sync-badge is-warning btn-badge"
+          title={syncTooltip}
+          on:click={onOpenSyncSettings}
+          aria-label={i18n.t('popup.sync.syncError')}
+        >
+          <Icon name="alert-triangle" size={11} />
+          <span>{i18n.t('popup.sync.syncError')}</span>
+        </button>
+      {:else if isDisconnected && !syncState.isSyncing}
         <button
           type="button"
           class="sync-badge is-error btn-badge"
@@ -377,6 +394,16 @@
     font-size: var(--badge-font-size);
     line-height: inherit;
     margin: 0;
+  }
+
+  .sync-badge.is-warning {
+    color: var(--color-warning);
+    border-color: color-mix(in srgb, var(--color-warning) 40%, transparent);
+    background: color-mix(in srgb, var(--color-warning) 8%, transparent);
+    cursor: pointer;
+  }
+  .sync-badge.is-warning:hover {
+    background: color-mix(in srgb, var(--color-warning) 16%, transparent);
   }
 
   .sync-badge.is-syncing {

@@ -77,10 +77,12 @@ popup:
     disconnected: 연동 안 됨
     disconnectedProvider: "{provider} 연결 안 됨"
     syncing: 동기화 진행 중
+    syncError: 동기화 오류
     lastSync: "최근 동기화: {time}"
     tooltipConnected: "클라우드 동기화({provider})가 활성화되어 있습니다. 북마크 및 아카이브가 클라우드와 자동 동기화됩니다."
     tooltipDisconnected: "클라우드 동기화가 설정되어 있지 않습니다. 관리 페이지의 동기화 탭에서 클라우드 연동을 구성할 수 있습니다."
-    tooltipDisconnectedProvider: "{provider} 서버에 연결되어 있지 않습니다. 클릭하여 동기화 설정으로 이동합니다."
+    tooltipDisconnectedProvider: "{provider} 연결이 끊겼거나 다시 로그인해야 합니다. 클릭하여 동기화 설정으로 이동합니다."
+    tooltipSyncError: "{provider} 연결은 유지되어 있지만 마지막 동기화가 실패했습니다. 네트워크 상태를 확인하세요."
     tooltipSyncing: "현재 클라우드 저장소와 동기화가 진행 중입니다."
     goToSettings: "클라우드 동기화 설정 바로가기"
   aiOptions:

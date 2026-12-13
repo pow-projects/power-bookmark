@@ -9,30 +9,16 @@ import {
 import type { Bookmark } from '../../src/lib/db';
 import type { FolderNode } from '../../src/lib/bookmarks/bookmark-manager';
 
-const { settingsStore, dbMock } = vi.hoisted(() => {
-  const store: Record<string, any> = {};
-  const mock = {
-    settings: {
-      get: vi.fn(async (key: string) => (store[key] !== undefined ? { key, value: store[key] } : undefined)),
-      put: vi.fn(async (item: { key: string; value: any }) => {
-        store[item.key] = item.value;
-      })
-    }
-  };
-  return { settingsStore: store, dbMock: mock };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
 });
 
-vi.mock('../../src/lib/db', () => ({
-  db: dbMock,
-  default: dbMock
-}));
+import { dbMock } from '../helpers/db-mock';
 
 describe('overcrowded-folder logic', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    for (const key of Object.keys(settingsStore)) {
-      delete settingsStore[key];
-    }
+    dbMock.reset();
   });
 
   describe('threshold constant', () => {
@@ -227,14 +213,14 @@ describe('overcrowded-folder logic', () => {
     });
 
     it('returns stored notified folders from db.settings', async () => {
-      settingsStore[NOTIFIED_OVERCROWDED_FOLDERS_KEY] = ['Bookmarks bar/OldFolder'];
+      dbMock.stores.settings[NOTIFIED_OVERCROWDED_FOLDERS_KEY] = ['Bookmarks bar/OldFolder'];
       const notified = await getNotifiedOvercrowdedFolders();
       expect(notified).toEqual(['Bookmarks bar/OldFolder']);
     });
 
     it('marks folder path as notified and persists to db.settings', async () => {
       await markOvercrowdedFolderNotified('Bookmarks bar/Tech');
-      expect(settingsStore[NOTIFIED_OVERCROWDED_FOLDERS_KEY]).toContain('Bookmarks bar/Tech');
+      expect(dbMock.stores.settings[NOTIFIED_OVERCROWDED_FOLDERS_KEY]).toContain('Bookmarks bar/Tech');
 
       const retrieved = await getNotifiedOvercrowdedFolders();
       expect(retrieved).toContain('Bookmarks bar/Tech');
@@ -242,7 +228,7 @@ describe('overcrowded-folder logic', () => {
 
     it('marks both folderPath and folderId as notified when folderId is provided', async () => {
       await markOvercrowdedFolderNotified('Bookmarks bar/Design', 'folder-design-456');
-      expect(settingsStore[NOTIFIED_OVERCROWDED_FOLDERS_KEY]).toEqual(
+      expect(dbMock.stores.settings[NOTIFIED_OVERCROWDED_FOLDERS_KEY]).toEqual(
         expect.arrayContaining(['Bookmarks bar/Design', 'folder-design-456'])
       );
     });
@@ -253,7 +239,7 @@ describe('overcrowded-folder logic', () => {
       await markOvercrowdedFolderNotified('Bookmarks bar/Tech', 'tech-id');
       await markOvercrowdedFolderNotified('Bookmarks bar/Tech', 'tech-id');
 
-      const list = settingsStore[NOTIFIED_OVERCROWDED_FOLDERS_KEY];
+      const list = dbMock.stores.settings[NOTIFIED_OVERCROWDED_FOLDERS_KEY];
       expect(list.filter((x: string) => x === 'Bookmarks bar/Tech')).toHaveLength(1);
       expect(list.filter((x: string) => x === 'tech-id')).toHaveLength(1);
     });

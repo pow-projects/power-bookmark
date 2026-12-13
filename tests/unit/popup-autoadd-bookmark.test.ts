@@ -124,7 +124,6 @@ describe('Popup 확장 버튼 클릭 시 즉시 생성하지 않고 [북마크 �
     document.body.innerHTML = '';
     target = document.createElement('div');
     document.body.appendChild(target);
-    vi.clearAllMocks();
     stubBrowser();
     stubMatchMedia();
     consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);

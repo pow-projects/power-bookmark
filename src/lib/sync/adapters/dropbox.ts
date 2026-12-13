@@ -1,4 +1,4 @@
-import { CloudStorageAdapter, createHttpError, type FileInfo } from './base';
+import { CloudStorageAdapter, createHttpError, createOAuthCredentialError, type FileInfo } from './base';
 import db from '../../db';
 import { getOAuthRedirectUri } from '../oauth-utils';
 
@@ -50,7 +50,11 @@ export class DropboxAdapter extends CloudStorageAdapter {
         try {
           await this.refreshAccessToken();
           return;
-        } catch (e) {
+        } catch (e: any) {
+          // A rejected refresh token / client credential cannot recover on its own: surface it so
+          // the engine can flag the provider as needing re-authorization (the UI then routes the
+          // user to Sync Settings). Transient failures keep the previous fallback.
+          if (e?.needsReauth === true) throw e;
           console.warn('Failed to refresh Dropbox token:', e);
         }
       }
@@ -124,8 +128,7 @@ export class DropboxAdapter extends CloudStorageAdapter {
     });
 
     if (!response.ok) {
-      const err = await response.text();
-      throw new Error(`Dropbox Token exchange failed: ${err}`);
+      throw createOAuthCredentialError('Dropbox Token exchange failed', await response.text().catch(() => ''));
     }
 
     const data = await response.json();
@@ -152,7 +155,7 @@ export class DropboxAdapter extends CloudStorageAdapter {
     });
 
     if (!response.ok) {
-      throw new Error('Dropbox Refresh token exchange failed');
+      throw createOAuthCredentialError('Dropbox Refresh token exchange failed', await response.text().catch(() => ''));
     }
 
     const data = await response.json();

@@ -258,7 +258,6 @@ async function sendMessage(message: any, sender: any = {}): Promise<any> {
 
 describe('IPC Security Verification', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     runtimeOnMessageListeners.length = 0;
     mockExtensionCreatedBookmarkIds.clear();
     mockDecodeResponseHtml.mockResolvedValue('<html><body><iframe>embedded</iframe></body></html>');

@@ -3,55 +3,12 @@ import { tick } from 'svelte';
 import fs from 'fs';
 import path from 'path';
 
-const { mockData, dbMock } = vi.hoisted(() => {
-  const data = {
-    bookmarks: [] as any[],
-    archivedPages: [] as any[],
-    settings: {} as Record<string, any>
-  };
-
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => data.bookmarks),
-      get: vi.fn(async (id: number) => data.bookmarks.find((b) => b.id === id)),
-      update: vi.fn(async (id: number, payload: any) => {
-        const idx = data.bookmarks.findIndex((b) => b.id === id);
-        if (idx !== -1) {
-          data.bookmarks[idx] = { ...data.bookmarks[idx], ...payload };
-        }
-      }),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: async () => undefined, delete: async () => {} })) })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}) })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => data.archivedPages),
-      get: vi.fn(async (id: number) => data.archivedPages.find((a) => a.id === id)),
-      delete: vi.fn(async () => {}),
-      where: vi.fn(() => ({
-        equals: vi.fn(() => ({
-          first: async () => undefined,
-          delete: async () => {}
-        }))
-      }))
-    },
-    settings: {
-      get: vi.fn(async (key: string) =>
-        data.settings[key] !== undefined ? { key, value: data.settings[key] } : undefined
-      ),
-      put: vi.fn(async (item: { key: string; value: any }) => {
-        data.settings[item.key] = item.value;
-      })
-    }
-  };
-
-  return { mockData: data, dbMock: mock };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
 });
 
-vi.mock('../../src/lib/db', () => ({
-  db: dbMock,
-  default: dbMock
-}));
+import { dbMock } from '../helpers/db-mock';
 
 vi.mock('../../src/lib/bookmarks/bookmark-manager', async (importOriginal) => {
   const actual = (await importOriginal()) as any;
@@ -324,7 +281,7 @@ describe('FolderTree and BookmarkList scroll & drag auto-scroll', () => {
       Object.defineProperty(window, 'innerWidth', { value: 1024, writable: true });
       Object.defineProperty(window, 'innerHeight', { value: 250, writable: true });
 
-      mockData.bookmarks = [{ id: 1, title: 'Test 1', url: 'https://example.com' }];
+      dbMock.stores.bookmarks = [{ id: 1, title: 'Test 1', url: 'https://example.com' }];
 
       const comp = new BookmarkList({ target });
       await tick();
@@ -351,7 +308,7 @@ describe('FolderTree and BookmarkList scroll & drag auto-scroll', () => {
       Object.defineProperty(window, 'innerWidth', { value: 1200, writable: true });
       Object.defineProperty(window, 'innerHeight', { value: 900, writable: true });
 
-      mockData.bookmarks = [{ id: 1, title: 'Test 1', url: 'https://example.com' }];
+      dbMock.stores.bookmarks = [{ id: 1, title: 'Test 1', url: 'https://example.com' }];
 
       const comp = new BookmarkList({ target });
       await tick();
@@ -377,7 +334,7 @@ describe('FolderTree and BookmarkList scroll & drag auto-scroll', () => {
       Object.defineProperty(window, 'innerWidth', { value: 600, writable: true });
       Object.defineProperty(window, 'innerHeight', { value: 800, writable: true });
 
-      mockData.bookmarks = [{ id: 1, title: 'Test 1', url: 'https://example.com' }];
+      dbMock.stores.bookmarks = [{ id: 1, title: 'Test 1', url: 'https://example.com' }];
 
       const comp = new BookmarkList({ target });
       await tick();

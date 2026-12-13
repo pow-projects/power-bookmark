@@ -1,12 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const { stores, mockAdapter } = vi.hoisted(() => {
-  const stores = {
-    bookmarks: [] as any[],
-    archivedPages: [] as any[],
-    settings: new Map<string, any>(),
-    nextBookmarkId: 1
-  };
+const { mockAdapter } = vi.hoisted(() => {
   const mockAdapter = {
     readFile: vi.fn(),
     writeFile: vi.fn(),
@@ -19,61 +13,17 @@ const { stores, mockAdapter } = vi.hoisted(() => {
     revoke: vi.fn(),
     listFiles: vi.fn()
   };
-  return { stores, mockAdapter };
+  return { mockAdapter };
 });
 
-function makeTable(key: 'bookmarks' | 'archivedPages') {
-  const getArr = () => stores[key];
-  const table: any = {};
-  table.where = (idx: string) => ({
-    equals(val: any) {
-      return {
-        first: async () => getArr().find((r: any) => r[idx] === val),
-        toArray: async () => getArr().filter((r: any) => r[idx] === val)
-      };
-    }
-  });
-  table.first = async () => getArr()[0];
-  table.toArray = async () => [...getArr()];
-  table.get = async (id: number) => getArr().find((r: any) => r.id === id);
-  table.put = async (row: any) => {
-    const arr = getArr();
-    const id = row.id ?? stores.nextBookmarkId++;
-    const idx = arr.findIndex((r: any) => r.id === id);
-    if (idx >= 0) arr[idx] = { ...row, id };
-    else arr.push({ ...row, id });
-    return id;
-  };
-  table.add = async (row: any) => {
-    const id = stores.nextBookmarkId++;
-    getArr().push({ ...row, id });
-    return id;
-  };
-  table.update = async (id: number, payload: any) => {
-    const arr = getArr();
-    const idx = arr.findIndex((r: any) => r.id === id);
-    if (idx >= 0) {
-      arr[idx] = { ...arr[idx], ...payload };
-      return 1;
-    }
-    return 0;
-  };
-  return table;
-}
-
-vi.mock('../../src/lib/db', () => {
-  const mockDb: any = {
-    bookmarks: makeTable('bookmarks'),
-    archivedPages: makeTable('archivedPages'),
-    syncState: { put: vi.fn(), toArray: async () => [] },
-    settings: {
-      get: async (key: string) => ({ value: stores.settings.get(key) }),
-      put: async (item: { key: string; value: any }) => { stores.settings.set(item.key, item.value); }
-    },
-    transaction: async (_m: string, _t: any, fn: () => Promise<void>) => { await fn(); }
-  };
-  return { db: mockDb, default: mockDb };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
 });
+
+import { dbMockAutoId } from '../helpers/db-mock';
+
+const { stores } = dbMockAutoId;
 
 vi.mock('../../src/lib/sync/sync-engine', () => ({
   SyncEngine: {
@@ -96,7 +46,6 @@ describe('archive-ondemand (온디맨드 아카이브 인덱싱 및 단건 다�
     stores.archivedPages = [];
     stores.settings.clear();
     stores.nextBookmarkId = 1;
-    vi.clearAllMocks();
     stores.settings.set('sync_archive_to_cloud', true);
     vi.mocked(SyncEngine.getAdapter).mockResolvedValue(mockAdapter as any);
   });

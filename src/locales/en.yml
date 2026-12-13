@@ -77,10 +77,12 @@ popup:
     disconnected: Not Connected
     disconnectedProvider: "{provider} Not Connected"
     syncing: Syncing in progress
+    syncError: Sync Error
     lastSync: "Last synced: {time}"
     tooltipConnected: "Cloud sync ({provider}) is active. Bookmarks and archives sync automatically."
     tooltipDisconnected: "Cloud sync is not configured. Configure cloud sync in Settings."
-    tooltipDisconnectedProvider: "{provider} is not connected. Click to open Settings."
+    tooltipDisconnectedProvider: "{provider} is disconnected or needs to be re-authorized. Click to open Settings."
+    tooltipSyncError: "{provider} is still connected, but the last sync failed. Check your network."
     tooltipSyncing: "Currently syncing with cloud storage."
     goToSettings: "Go to Cloud Sync Settings"
   aiOptions:

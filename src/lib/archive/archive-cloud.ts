@@ -87,6 +87,10 @@ export async function classifyArchiveSize(fileSize: number): Promise<ArchiveSize
  */
 export function classifyArchiveError(err: unknown): ArchiveErrorClass {
   const e: any = err;
+  // Credentials that only a user-initiated re-consent can fix. Never map these to 'auth': the retry
+  // layer answers 'auth' with adapter.authenticate(true), which would open an interactive OAuth
+  // window from a background sync. The message may contain 'unauthorized_client'/'access_denied'.
+  if (e?.needsReauth === true) return 'permanent';
   const status = typeof e?.status === 'number' ? e.status : 0;
   const message = String(e?.message || e?.name || '').toLowerCase();
 
@@ -235,7 +239,10 @@ async function readIndexOrEmpty(adapter: CloudStorageAdapter): Promise<ArchiveIn
       return emptyArchiveIndex();
     }
     const kind = classifyArchiveError(e);
-    if (kind === 'transient' || kind === 'auth' || kind === 'quota') throw e;
+    // needsReauth is classified 'permanent' (so the retry layer never opens an interactive login),
+    // but it must still propagate: treating it like a corrupted index would fail-empty and hide the
+    // fact that the credentials are unusable.
+    if (kind === 'transient' || kind === 'auth' || kind === 'quota' || (e as any)?.needsReauth === true) throw e;
     // Permanent errors like corrupted index -> attempt recovery from archives directory file list
     try {
       const recovered = await recoverEntriesFromFiles(adapter);
@@ -725,13 +732,22 @@ export async function scanOrphanCloudArchives(
   // Pre-flight safety check to prevent false-positive orphan detection
   if (typeof db !== 'undefined' && db.syncState) {
     const syncRecord = await db.syncState.orderBy('id').last();
-    if (syncRecord?.status === 'syncing') {
+    // The row may belong to a previously configured provider (setSyncProvider does not rewrite it
+    // on switch), so only the current provider's failure state may block this scan.
+    const currentProvider = (await db.settings?.get('sync_provider'))?.value as string | undefined;
+    const belongsToCurrent =
+      !currentProvider ||
+      !syncRecord?.provider ||
+      String(syncRecord.provider).replace(/_/g, '-') === String(currentProvider).replace(/_/g, '-');
+    if (syncRecord?.status === 'syncing' && belongsToCurrent) {
       throw new Error('SYNC_IN_PROGRESS');
     }
-    if (syncRecord?.status === 'error' && !options?.force) {
-      throw new Error('SYNC_ERROR_STATE');
+    if ((syncRecord?.status === 'error' || syncRecord?.status === 'auth_error') && belongsToCurrent) {
+      if (!options?.force) {
+        throw new Error('SYNC_ERROR_STATE');
+      }
     }
-    if (!options?.force && (!syncRecord?.lastSyncAt || syncRecord.lastSyncAt <= 0)) {
+    if (!options?.force && belongsToCurrent && (!syncRecord?.lastSyncAt || syncRecord.lastSyncAt <= 0)) {
       throw new Error('SYNC_NOT_SYNCED');
     }
   }

@@ -6,23 +6,15 @@ const {
   mockBookmarkGetTree,
   mockBookmarkRemove,
   mockOnCreatedAddListener,
-  mockOnRemovedAddListener,
-  stores
+  mockOnRemovedAddListener
 } = vi.hoisted(() => {
-  const stores = {
-    bookmarks: [] as any[],
-    archivedPages: [] as any[],
-    settings: new Map<string, any>(),
-    nextBookmarkId: 1
-  };
   return {
     mockBookmarkCreate: vi.fn(),
     mockBookmarkGet: vi.fn(),
     mockBookmarkGetTree: vi.fn(),
     mockBookmarkRemove: vi.fn(),
     mockOnCreatedAddListener: vi.fn(),
-    mockOnRemovedAddListener: vi.fn(),
-    stores
+    mockOnRemovedAddListener: vi.fn()
   };
 });
 
@@ -42,69 +34,12 @@ vi.stubGlobal('browser', {
   }
 });
 
-vi.mock('../../src/lib/db', () => {
-  function makeTable(tableKey: 'bookmarks' | 'archivedPages') {
-    const getArr = () => stores[tableKey];
-    const table: any = {};
-
-    table.where = (idx: string) => ({
-      equals(val: any) {
-        return {
-          first: async () => getArr().find((r: any) => r[idx] === val),
-          delete: async () => {
-            const arr = getArr();
-            for (let i = arr.length - 1; i >= 0; i--) {
-              if (arr[i][idx] === val) arr.splice(i, 1);
-            }
-          },
-          toArray: async () => getArr().filter((r: any) => r[idx] === val),
-          count: async () => getArr().filter((r: any) => r[idx] === val).length
-        };
-      }
-    });
-
-    table.first = async () => undefined;
-    table.toArray = async () => [...getArr()];
-    table.count = async () => getArr().length;
-    table.add = async (row: any) => {
-      const id = stores.nextBookmarkId++;
-      const arr = getArr();
-      arr.push({ ...row, id });
-      return id;
-    };
-    table.get = async (id: number) => getArr().find((r: any) => r.id === id);
-    table.update = async (id: number, changes: any) => {
-      const arr = getArr();
-      const idx = arr.findIndex((r: any) => r.id === id);
-      if (idx >= 0) Object.assign(arr[idx], changes);
-    };
-    table.delete = async (id: number) => {
-      const arr = getArr();
-      const idx = arr.findIndex((r: any) => r.id === id);
-      if (idx >= 0) arr.splice(idx, 1);
-    };
-    table.clear = async () => {
-      stores[tableKey].length = 0;
-    };
-
-    return table;
-  }
-
-  const mockDb: any = {
-    bookmarks: makeTable('bookmarks'),
-    archivedPages: makeTable('archivedPages'),
-    settings: {
-      get: async (key: string) => ({ value: stores.settings.get(key) }),
-      put: async (item: { key: string; value: any }) => { stores.settings.set(item.key, item.value); },
-      clear: async () => stores.settings.clear()
-    },
-    transaction: async (_mode: string, _table: any, fn: () => Promise<any>) => {
-      return await fn();
-    }
-  };
-
-  return { db: mockDb, default: mockDb };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
 });
+
+import { dbMockAutoId } from '../helpers/db-mock';
 
 import { db } from '../../src/lib/db';
 import { BookmarkManager } from '../../src/lib/bookmarks/bookmark-manager';
@@ -114,11 +49,7 @@ import { generateDeterministicSyncId } from '../../src/lib/bookmarks/url-normali
 
 describe('Bookmark Create & Immediate Delete Race Condition Safeguards', () => {
   beforeEach(async () => {
-    stores.bookmarks.length = 0;
-    stores.archivedPages.length = 0;
-    stores.settings.clear();
-    stores.nextBookmarkId = 1;
-    vi.clearAllMocks();
+    dbMockAutoId.reset();
   });
 
   it('safeguards against zombie creation when browser node is deleted before onCreated commits', async () => {

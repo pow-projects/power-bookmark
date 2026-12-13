@@ -3,40 +3,12 @@ import { tick } from 'svelte';
 import BookmarkFilterBar from '../../src/components/management/bookmarks/BookmarkFilterBar.svelte';
 import { bulkScanController } from '../../src/lib/bulk-scan-controller';
 
-const { mockData, dbMock } = vi.hoisted(() => {
-  const data = { bookmarks: [] as any[], archivedPages: [] as any[], settings: {} as Record<string, any> };
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => data.bookmarks),
-      get: vi.fn(async (id: number) => data.bookmarks.find((b) => b.id === id)),
-      update: vi.fn(async () => {}),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: async () => undefined, delete: async () => {} })) })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}) })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => data.archivedPages),
-      where: vi.fn(() => ({
-        equals: vi.fn((val: any) => ({
-          first: async () => data.archivedPages.find((a) => a.bookmarkId === val),
-          delete: async () => {}
-        }))
-      }))
-    },
-    settings: {
-      get: vi.fn(async (key: string) => (data.settings[key] !== undefined ? { key, value: data.settings[key] } : undefined)),
-      put: vi.fn(async (item: { key: string; value: any }) => {
-        data.settings[item.key] = item.value;
-      })
-    }
-  };
-  return { mockData: data, dbMock: mock };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
 });
 
-vi.mock('../../src/lib/db', () => ({
-  db: dbMock,
-  default: dbMock
-}));
+import { dbMock } from '../helpers/db-mock';
 
 vi.stubGlobal('browser', {
   i18n: {
@@ -69,9 +41,7 @@ describe('Bookmark Multi-Filter Badges and Cumulative Filtering', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     target = document.body;
-    mockData.bookmarks = [];
-    mockData.archivedPages = [];
-    mockData.settings = {};
+    dbMock.reset();
     bulkScanController.reset();
   });
 
@@ -285,7 +255,7 @@ describe('Bookmark Multi-Filter Badges and Cumulative Filtering', () => {
     ];
 
     it('should filter bookmarks by multiple tags simultaneously (AND condition)', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: { folders: [] }
@@ -313,7 +283,7 @@ describe('Bookmark Multi-Filter Badges and Cumulative Filtering', () => {
     });
 
     it('should filter bookmarks by multiple status filters (AND condition)', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: { folders: [] }
@@ -339,7 +309,7 @@ describe('Bookmark Multi-Filter Badges and Cumulative Filtering', () => {
     });
 
     it('should support compound filtering: status + tag + search query', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: { folders: [] }
@@ -364,7 +334,7 @@ describe('Bookmark Multi-Filter Badges and Cumulative Filtering', () => {
     });
 
     it('should accumulate clicked tag on bookmark card into selectedTags', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: { folders: [] }
@@ -388,7 +358,7 @@ describe('Bookmark Multi-Filter Badges and Cumulative Filtering', () => {
     });
 
     it('should clear all badges and restore all bookmarks when clear button is clicked', async () => {
-      mockData.bookmarks = [...testBookmarks];
+      dbMock.stores.bookmarks = [...testBookmarks];
       const comp: any = new BookmarkList({
         target,
         props: { folders: [] }

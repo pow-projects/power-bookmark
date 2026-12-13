@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { BookmarkManager } from '../../src/lib/bookmarks/bookmark-manager';
 import { SyncEngine } from '../../src/lib/sync/sync-engine';
 
@@ -156,10 +156,6 @@ vi.mock('../../src/lib/archive/archive-queue', () => ({
 }));
 
 describe('Background Context Menu Lifecycle', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it('registers context menu on worker initialization and handles clicks', async () => {
     const backgroundModule = await import('../../src/entrypoints/background');
     (backgroundModule.default as any).main();
@@ -199,6 +195,16 @@ describe('Background Context Menu Lifecycle', () => {
     }
     expect(mockRemoveAll).toHaveBeenCalled();
     expect(mockCreate).toHaveBeenCalled();
+
+    // 3-1. Browser update ('chrome_update' / 'browser_update') must not run a full data sync:
+    // the worker already started (runStartupSync) and the immediate sync raced the network.
+    (BookmarkManager.syncAll as any).mockClear();
+    (SyncEngine.sync as any).mockClear();
+    for (const installedCb of runtimeListeners.onInstalled) {
+      await installedCb({ reason: 'chrome_update' });
+    }
+    expect(BookmarkManager.syncAll).not.toHaveBeenCalled();
+    expect(SyncEngine.sync).not.toHaveBeenCalled();
 
     // 4. Click event opens management page
     for (const clickCb of contextMenuClickListeners) {

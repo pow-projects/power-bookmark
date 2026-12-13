@@ -112,7 +112,6 @@ describe('ConflictResolverModal.svelte', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     target = document.body;
-    vi.clearAllMocks();
     mockGetPendingConflicts.mockResolvedValue([...mockConflicts]);
   });
 

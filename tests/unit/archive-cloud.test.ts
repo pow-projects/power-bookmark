@@ -1,12 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const { stores, mockAdapter } = vi.hoisted(() => {
-  const stores = {
-    bookmarks: [] as any[],
-    archivedPages: [] as any[],
-    settings: new Map<string, any>(),
-    nextBookmarkId: 1
-  };
+const { mockAdapter } = vi.hoisted(() => {
   const mockAdapter = {
     readFile: vi.fn(),
     writeFile: vi.fn(),
@@ -20,52 +14,17 @@ const { stores, mockAdapter } = vi.hoisted(() => {
     listFiles: vi.fn(),
     readFileStr: undefined
   };
-  return { stores, mockAdapter };
+  return { mockAdapter };
 });
 
-function makeTable(key: 'bookmarks' | 'archivedPages') {
-  const getArr = () => stores[key];
-  const table: any = {};
-  table.where = (idx: string) => ({
-    equals(val: any) {
-      return {
-        first: async () => getArr().find((r: any) => r[idx] === val),
-        toArray: async () => getArr().filter((r: any) => r[idx] === val)
-      };
-    }
-  });
-  table.first = async () => getArr()[0];
-  table.toArray = async () => [...getArr()];
-  table.get = async (id: number) => getArr().find((r: any) => r.id === id);
-  table.put = async (row: any) => {
-    const arr = getArr();
-    const id = row.id ?? stores.nextBookmarkId++;
-    const idx = arr.findIndex((r: any) => r.id === id);
-    if (idx >= 0) arr[idx] = { ...row, id };
-    else arr.push({ ...row, id });
-    return id;
-  };
-  table.add = async (row: any) => {
-    const id = stores.nextBookmarkId++;
-    getArr().push({ ...row, id });
-    return id;
-  };
-  return table;
-}
-
-vi.mock('../../src/lib/db', () => {
-  const mockDb: any = {
-    bookmarks: makeTable('bookmarks'),
-    archivedPages: makeTable('archivedPages'),
-    syncState: { put: vi.fn(), toArray: async () => [] },
-    settings: {
-      get: async (key: string) => ({ value: stores.settings.get(key) }),
-      put: async (item: { key: string; value: any }) => { stores.settings.set(item.key, item.value); }
-    },
-    transaction: async (_m: string, _t: any, fn: () => Promise<void>) => { await fn(); }
-  };
-  return { db: mockDb, default: mockDb };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
 });
+
+import { dbMockAutoId } from '../helpers/db-mock';
+
+const { stores } = dbMockAutoId;
 
 vi.mock('../../src/lib/sync/sync-engine', () => ({
   SyncEngine: {
@@ -93,7 +52,6 @@ describe('archive-cloud (아카이브 클라우드 조정자)', () => {
     stores.archivedPages = [];
     stores.settings.clear();
     stores.nextBookmarkId = 1;
-    vi.clearAllMocks();
     // Default: Archive cloud sync enabled
     stores.settings.set('sync_archive_to_cloud', true);
   });
@@ -387,6 +345,43 @@ describe('archive-cloud (아카이브 클라우드 조정자)', () => {
   });
 
   describe('syncPendingArchives', () => {
+    it('uploaded 상태의 syncId는 catch-up 업로드를 건너뛴다 (skip gate)', async () => {
+      stores.bookmarks.push({ id: 1, syncId: 'sync-uploaded', bookmarkId: 'bk-1', title: 'Up', url: 'https://up.com' });
+      stores.archivedPages.push({
+        id: 1,
+        bookmarkId: 1,
+        url: 'https://up.com',
+        htmlBlob: new Blob(['<html>up</html>'], { type: 'text/html' }),
+        fileSize: 12,
+        archivedAt: 1000
+      });
+      // storage.local already holds this syncId in the upload map with status 'uploaded'
+      vi.stubGlobal('browser', {
+        storage: {
+          local: {
+            get: async (key: string) =>
+              key === 'archive_upload_map'
+                ? {
+                    archive_upload_map: {
+                      'sync-uploaded': { syncId: 'sync-uploaded', status: 'uploaded', attempt: 0, at: 1000 }
+                    }
+                  }
+                : {},
+            set: vi.fn(async () => {}),
+            remove: vi.fn(async () => {})
+          }
+        }
+      });
+      mockAdapter.readBinaryFile.mockRejectedValue(new Error('File not found'));
+
+      await syncPendingArchives();
+
+      // Positive control: the archive path must actually be enabled, or the skip proves nothing.
+      expect(await isArchiveCloudEnabled()).toBe(true);
+      // Deleting the `st?.status === 'uploaded'` gate would re-upload and fail here.
+      expect(mockAdapter.writeBinaryFile).not.toHaveBeenCalled();
+    });
+
     it('로컬 북마크가 삭제된(tombstone 보유) 아카이브 엔트리는 드라이브 파일 삭제 + index tombstone 처리', async () => {
       // FIX-1(archive-reset-wipe) new contract: local bookmark missing + delete tombstone exists -> propagate deletion.
       // (No deletion propagation without tombstone — regression case is archive-reset-wipe-regression.test.ts S1)

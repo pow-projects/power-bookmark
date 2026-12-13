@@ -107,6 +107,80 @@ describe('PopupOptionsCard Sync Status Badge', () => {
     expect(badge?.tagName.toLowerCase()).toBe('button');
   });
 
+  it('renders warning sync-error badge (not disconnected) when credentials are valid but the last sync failed', () => {
+    const onOpenSyncSettings = vi.fn();
+    const syncState: SyncStatusState = {
+      provider: 'webdav',
+      lastSyncTime: 1700000000000,
+      isSyncing: false,
+      isConnected: true,
+      error: 'Sync error'
+    };
+
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+
+    new PopupOptionsCard({
+      target,
+      props: {
+        syncState,
+        aiProvider: 'none',
+        autoSummarize: false,
+        autoTags: false,
+        autoFolder: false,
+        aiConfigured: false,
+        onToggleSummarize: () => {},
+        onToggleTags: () => {},
+        onToggleFolder: () => {},
+        onOpenSyncSettings
+      }
+    });
+
+    const badge = target.querySelector('.sync-badge') as HTMLButtonElement;
+    expect(badge).not.toBeNull();
+    expect(badge?.classList.contains('is-warning')).toBe(true);
+    expect(badge?.classList.contains('is-error')).toBe(false);
+    expect(badge?.classList.contains('is-connected')).toBe(false);
+    expect(badge?.textContent?.trim().length).toBeGreaterThan(0);
+    // 재시도 가능한 오류도 설정 화면으로 바로 이동할 수 있어야 한다
+    expect(badge?.tagName.toLowerCase()).toBe('button');
+    badge.click();
+    expect(onOpenSyncSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders clickable disconnected badge (not warning) when credentials were rejected and the last sync also errored', () => {
+    const syncState: SyncStatusState = {
+      provider: 'webdav',
+      lastSyncTime: 1700000000000,
+      isSyncing: false,
+      isConnected: false,
+      error: 'Sync error'
+    };
+
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+
+    new PopupOptionsCard({
+      target,
+      props: {
+        syncState,
+        aiProvider: 'none',
+        autoSummarize: false,
+        autoTags: false,
+        autoFolder: false,
+        aiConfigured: false,
+        onToggleSummarize: () => {},
+        onToggleTags: () => {},
+        onToggleFolder: () => {}
+      }
+    });
+
+    const badge = target.querySelector('.sync-badge');
+    expect(badge?.classList.contains('is-error')).toBe(true);
+    expect(badge?.classList.contains('is-warning')).toBe(false);
+    expect(badge?.tagName.toLowerCase()).toBe('button');
+  });
+
   it('calls onOpenSyncSettings when error badge is clicked', () => {
     const onOpenSyncSettings = vi.fn();
     const syncState: SyncStatusState = {

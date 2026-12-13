@@ -14,6 +14,7 @@ import {
   type ResolvedFolderInput
 } from './folder-utils';
 import { sanitizeTags } from './tag-utils';
+import { isYouTubeUrl, isSameYouTubeVideo } from '../archive/youtube-extractor';
 
 export {
   SYSTEM_ROOT_NAMES,
@@ -425,7 +426,13 @@ export class BookmarkManager {
               const tabs = await browser.tabs.query({ active: true, lastFocusedWindow: true });
               const activeTab = tabs && tabs[0];
               if (activeTab?.url && /^https?:\/\//i.test(activeTab.url)) {
-                if (normalizeUrl(node.url) === normalizeUrl(activeTab.url)) {
+                if (
+                  normalizeUrl(node.url) === normalizeUrl(activeTab.url) ||
+                  // A `youtube.com/shorts/<id>` tab and a `watch?v=<id>` bookmark are the same video;
+                  // the generic normalizer cannot see that, and without this the live-tab branches
+                  // (auto-archive, AI analysis) never fire for Shorts.
+                  isSameYouTubeVideo(node.url, activeTab.url)
+                ) {
                   isFromActiveTab = true;
                   activeTabId = activeTab.id;
                 }

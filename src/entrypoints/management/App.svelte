@@ -11,8 +11,10 @@
   let activeTab: 'stats' | 'bookmarks' | 'settings' = 'stats';
   let activeSection: 'archive' | 'sync' | 'ai' = 'archive';
 
-  // Sidebar collapse state
-  let sidebarCollapsed = false;
+  const COLLAPSE_BREAKPOINT = 1024;
+
+  // Sidebar collapse state (auto-collapse on smaller screens)
+  let sidebarCollapsed = typeof window !== 'undefined' ? window.innerWidth <= COLLAPSE_BREAKPOINT : false;
 
   // Conflict modal
   let showConflictModal = false;
@@ -61,6 +63,22 @@
     };
     window.addEventListener('popstate', handlePopState);
     
+    // Auto-collapse sidebar on smaller screens and respond to window resize
+    let mql: MediaQueryList | undefined;
+    let handleMediaChange: ((e: MediaQueryListEvent) => void) | undefined;
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      mql = window.matchMedia(`(max-width: ${COLLAPSE_BREAKPOINT}px)`);
+      sidebarCollapsed = mql.matches;
+      handleMediaChange = (e: MediaQueryListEvent) => {
+        sidebarCollapsed = e.matches;
+      };
+      if (mql.addEventListener) {
+        mql.addEventListener('change', handleMediaChange);
+      } else if ((mql as any).addListener) {
+        (mql as any).addListener(handleMediaChange);
+      }
+    }
+
     checkPendingConflicts();
     document.addEventListener('sync-conflicts-detected', handleConflictsDetected);
     const handleSyncResolved = () => {
@@ -70,6 +88,13 @@
     
     return () => {
       window.removeEventListener('popstate', handlePopState);
+      if (mql && handleMediaChange) {
+        if (mql.removeEventListener) {
+          mql.removeEventListener('change', handleMediaChange);
+        } else if ((mql as any).removeListener) {
+          (mql as any).removeListener(handleMediaChange);
+        }
+      }
       document.removeEventListener('sync-conflicts-detected', handleConflictsDetected);
       document.removeEventListener('sync-resolved', handleSyncResolved);
     };
@@ -106,7 +131,8 @@
         <h1>PowerBookmark</h1>
       {/if}
       <button class="collapse-toggle" on:click={() => sidebarCollapsed = !sidebarCollapsed}
-        title={sidebarCollapsed ? i18n.t('nav.sidebarExpand') : i18n.t('nav.sidebarCollapse')}>
+        aria-label={sidebarCollapsed ? i18n.t('nav.sidebarExpand') : i18n.t('nav.sidebarCollapse')}
+        data-tooltip={sidebarCollapsed ? i18n.t('nav.sidebarExpand') : i18n.t('nav.sidebarCollapse')}>
         <Icon name={sidebarCollapsed ? 'chevron-right' : 'chevron-left'} size={16} />
       </button>
     </div>
@@ -115,7 +141,8 @@
       <button 
         class="nav-item {activeTab === 'stats' ? 'active' : ''}" 
         on:click={() => handleTabChange('stats')}
-        title={sidebarCollapsed ? i18n.t('nav.dashboard') : undefined}
+        aria-label={i18n.t('nav.dashboard')}
+        data-tooltip={sidebarCollapsed ? i18n.t('nav.dashboard') : undefined}
       >
         <Icon name="bar-chart" size={18} /> {#if !sidebarCollapsed}<span>{i18n.t('nav.dashboard')}</span>{/if}
       </button>
@@ -123,7 +150,8 @@
       <button 
         class="nav-item {activeTab === 'bookmarks' ? 'active' : ''}" 
         on:click={() => handleTabChange('bookmarks')}
-        title={sidebarCollapsed ? i18n.t('nav.bookmarks') : undefined}
+        aria-label={i18n.t('nav.bookmarks')}
+        data-tooltip={sidebarCollapsed ? i18n.t('nav.bookmarks') : undefined}
       >
         <Icon name="bookmark" size={18} /> {#if !sidebarCollapsed}<span>{i18n.t('nav.bookmarks')}</span>{/if}
       </button>
@@ -131,7 +159,8 @@
       <button 
         class="nav-item {activeTab === 'settings' ? 'active' : ''}" 
         on:click={() => handleTabChange('settings')}
-        title={sidebarCollapsed ? i18n.t('nav.settings') : undefined}
+        aria-label={i18n.t('nav.settings')}
+        data-tooltip={sidebarCollapsed ? i18n.t('nav.settings') : undefined}
       >
         <Icon name="settings" size={18} /> {#if !sidebarCollapsed}<span>{i18n.t('nav.settings')}</span>{/if}
       </button>

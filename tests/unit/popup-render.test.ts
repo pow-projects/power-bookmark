@@ -170,7 +170,6 @@ describe('popup App.svelte — 제목·폴더 목록 표시 (t_493c01a2)', () =>
     document.body.innerHTML = '';
     settingsStore.clear();
     storageLocalData.clear();
-    vi.clearAllMocks();
     mockTabsQuery.mockReset();
     mockBookmarksGet.mockReset();
     mockBookmarksCreate.mockReset();

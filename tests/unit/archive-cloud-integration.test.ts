@@ -132,63 +132,15 @@ class InMemoryCloudAdapter extends CloudStorageAdapter {
 // ---------------------------------------------------------------------------
 // db / sync-engine mock — in-memory table, settings gate, return adapter
 // ---------------------------------------------------------------------------
-const stores = {
-  bookmarks: [] as any[],
-  archivedPages: [] as any[],
-  settings: new Map<string, any>(),
-  nextId: 1,
-};
 
-function makeTable(key: 'bookmarks' | 'archivedPages') {
-  const getArr = () => stores[key];
-  const table: any = {
-    where: (idx: string) => ({
-      equals(val: any) {
-        return {
-          first: async () => getArr().find((r: any) => r[idx] === val),
-          toArray: async () => getArr().filter((r: any) => r[idx] === val),
-        };
-      },
-    }),
-    first: async () => getArr()[0],
-    toArray: async () => [...getArr()],
-    get: async (id: number) => getArr().find((r: any) => r.id === id),
-    put: async (row: any) => {
-      const arr = getArr();
-      const id = row.id ?? stores.nextId++;
-      const i = arr.findIndex((r: any) => r.id === id);
-      if (i >= 0) arr[i] = { ...row, id }; else arr.push({ ...row, id });
-      return id;
-    },
-    add: async (row: any) => {
-      const id = stores.nextId++;
-      getArr().push({ ...row, id });
-      return id;
-    },
-    delete: async (id: number) => {
-      const arr = getArr();
-      const i = arr.findIndex((r: any) => r.id === id);
-      if (i >= 0) { arr.splice(i, 1); return 1; }
-      return 0;
-    },
-  };
-  return table;
-}
-
-vi.mock('../../src/lib/db', () => {
-  const mockDb: any = {
-    bookmarks: makeTable('bookmarks'),
-    archivedPages: makeTable('archivedPages'),
-    syncState: { put: vi.fn(), toArray: async () => [] },
-    settings: {
-      get: async (key: string) => ({ value: stores.settings.get(key) }),
-      put: async (item: { key: string; value: any }) => { stores.settings.set(item.key, item.value); },
-      delete: async (key: string) => { stores.settings.delete(key); },
-    },
-    transaction: async (_m: string, _t: any, fn: () => Promise<void>) => { await fn(); },
-  };
-  return { db: mockDb, default: mockDb };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
 });
+
+import { dbMockAutoId } from '../helpers/db-mock';
+
+const { stores } = dbMockAutoId;
 
 let adapter: InMemoryCloudAdapter;
 vi.mock('../../src/lib/sync/sync-engine', () => ({
@@ -214,14 +166,14 @@ const ARCHIVES = 'archives';
 const INDEX = `${ARCHIVES}/index.json`;
 
 function seedBookmark(syncId: string, overrides: Partial<any> = {}) {
-  const b = { id: stores.nextId++, syncId, bookmarkId: `bk-${syncId}`, title: 'Title', url: `https://${syncId}.com`, ...overrides };
+  const b = { id: stores.nextBookmarkId++, syncId, bookmarkId: `bk-${syncId}`, title: 'Title', url: `https://${syncId}.com`, ...overrides };
   stores.bookmarks.push(b);
   return b;
 }
 function seedArchive(bookmarkId: number, html: string, overrides: Partial<any> = {}) {
   const blob = new Blob([html], { type: 'text/html' });
   const a = {
-    id: stores.nextId++, bookmarkId, url: 'https://x.com', htmlBlob: blob, fileSize: blob.size,
+    id: stores.nextBookmarkId++, bookmarkId, url: 'https://x.com', htmlBlob: blob, fileSize: blob.size,
     archivedAt: 1000, ...overrides,
   };
   stores.archivedPages.push(a);
@@ -239,12 +191,9 @@ describe('아카이브 클라우드 저장 통합(QA)', () => {
     stores.bookmarks = [];
     stores.archivedPages = [];
     stores.settings.clear();
-    stores.nextId = 1;
+    stores.nextBookmarkId = 1;
     adapter = new InMemoryCloudAdapter();
     stores.settings.set('sync_archive_to_cloud', true);
-  });
-  afterEach(() => {
-    vi.clearAllMocks();
   });
 
   // ── 1. Supported formats (raw/gzip) ─────────────────────────────────────────────

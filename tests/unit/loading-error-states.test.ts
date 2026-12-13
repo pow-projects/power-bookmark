@@ -1,36 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { tick } from 'svelte';
 
-const { mockData, dbMock } = vi.hoisted(() => {
-  const data = { bookmarks: [] as any[], archivedPages: [] as any[], settings: {} as Record<string, any> };
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => data.bookmarks),
-      get: vi.fn(async (id: number) => data.bookmarks.find((b) => b.id === id)),
-      update: vi.fn(async () => {}),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: async () => undefined, delete: async () => {} })) })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}) })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => data.archivedPages),
-      get: vi.fn(async () => undefined),
-      delete: vi.fn(async () => {}),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: async () => undefined, delete: async () => {} })) }))
-    },
-    settings: {
-      get: vi.fn(async (key: string) => data.settings[key] !== undefined ? { key, value: data.settings[key] } : undefined),
-      put: vi.fn(async (item: { key: string; value: any }) => { data.settings[item.key] = item.value; }),
-      delete: vi.fn(async (key: string) => { delete data.settings[key]; })
-    }
-  };
-  return { mockData: data, dbMock: mock };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
 });
 
-vi.mock('../../src/lib/db', () => ({
-  db: dbMock,
-  default: dbMock
-}));
+import { dbMock } from '../helpers/db-mock';
 
 vi.mock('../../src/lib/bookmarks/bookmark-manager', () => ({
   BookmarkManager: {
@@ -59,11 +35,8 @@ vi.mock('../../src/lib/ui/toast-store', () => ({
 
 describe('Disk 100% / Stalled Storage Loading & Error States', () => {
   beforeEach(() => {
-    mockData.bookmarks = [];
-    mockData.archivedPages = [];
-    mockData.settings = {};
+    dbMock.reset();
     document.body.innerHTML = '';
-    vi.clearAllMocks();
     vi.stubGlobal('browser', {
       runtime: {
         sendMessage: vi.fn(async () => ({})),
@@ -88,7 +61,7 @@ describe('Disk 100% / Stalled Storage Loading & Error States', () => {
 
   it('BookmarkList renders loading spinner while bookmarks are loading', async () => {
     let resolveBookmarks: (val: any) => void;
-    dbMock.bookmarks.toArray.mockReturnValueOnce(new Promise((resolve) => {
+    dbMock.spies.bookmarks.toArray.mockReturnValueOnce(new Promise((resolve) => {
       resolveBookmarks = resolve;
     }));
 
@@ -117,7 +90,7 @@ describe('Disk 100% / Stalled Storage Loading & Error States', () => {
   });
 
   it('BookmarkList renders error state with retry button when storage read fails (disk 100%)', async () => {
-    dbMock.bookmarks.toArray.mockRejectedValue(new Error('QuotaExceededError: Disk is full'));
+    dbMock.spies.bookmarks.toArray.mockRejectedValue(new Error('QuotaExceededError: Disk is full'));
 
     const { default: BookmarkList } = await import('../../src/components/management/bookmarks/BookmarkList.svelte');
     const target = document.body;
@@ -135,7 +108,7 @@ describe('Disk 100% / Stalled Storage Loading & Error States', () => {
     expect(retryBtn).not.toBeNull();
 
     // Clicking retry button attempts to reload bookmarks
-    dbMock.bookmarks.toArray.mockResolvedValue([{ id: 1, title: 'Recovered Bookmark', url: 'https://example.com' }]);
+    dbMock.spies.bookmarks.toArray.mockResolvedValue([{ id: 1, title: 'Recovered Bookmark', url: 'https://example.com' }]);
     retryBtn.click();
     await comp.loadBookmarks();
     await tick();
@@ -146,7 +119,7 @@ describe('Disk 100% / Stalled Storage Loading & Error States', () => {
 
   it('ArchiveSettings displays loading indicator and disables toggles while loading', async () => {
     let resolveSettings: (val: any) => void;
-    dbMock.settings.get.mockReturnValueOnce(new Promise((resolve) => {
+    dbMock.spies.settings.get.mockReturnValueOnce(new Promise((resolve) => {
       resolveSettings = resolve;
     }));
 
@@ -171,7 +144,7 @@ describe('Disk 100% / Stalled Storage Loading & Error States', () => {
   });
 
   it('ArchiveSettings displays error banner with retry button on storage error', async () => {
-    dbMock.settings.get.mockRejectedValueOnce(new Error('Storage failure'));
+    dbMock.spies.settings.get.mockRejectedValueOnce(new Error('Storage failure'));
 
     const { default: ArchiveSettings } = await import('../../src/components/management/settings/ArchiveSettings.svelte');
     const target = document.body;
@@ -187,7 +160,7 @@ describe('Disk 100% / Stalled Storage Loading & Error States', () => {
 
   it('SyncSettings displays loading indicator and disables provider select while loading', async () => {
     let resolveSync: (val: any) => void;
-    dbMock.settings.get.mockReturnValueOnce(new Promise((resolve) => {
+    dbMock.spies.settings.get.mockReturnValueOnce(new Promise((resolve) => {
       resolveSync = resolve;
     }));
 
@@ -205,7 +178,7 @@ describe('Disk 100% / Stalled Storage Loading & Error States', () => {
 
   it('AiSettings displays loading indicator and disables provider select while loading', async () => {
     let resolveAi: (val: any) => void;
-    dbMock.settings.get.mockReturnValueOnce(new Promise((resolve) => {
+    dbMock.spies.settings.get.mockReturnValueOnce(new Promise((resolve) => {
       resolveAi = resolve;
     }));
 

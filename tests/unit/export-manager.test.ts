@@ -15,10 +15,6 @@ vi.mock('../../src/lib/db', () => {
 });
 
 describe('Export Manager', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it('should export bookmarks in Netscape HTML format', async () => {
     vi.mocked(db.bookmarks.toArray).mockResolvedValueOnce([
       {
@@ -109,7 +105,6 @@ describe('Export Manager', () => {
     expect(lines[1]).toContain('"1","Example ""Title""","https://example.com","Desc with, comma","Dev","tag1;tag2","5"');
   });
 });
-
 
 describe('toSafeAsciiFilename', () => {
   it('한글 포함 파일명은 ASCII 안전 이름으로 정제된다 (확장자 보존)', () => {

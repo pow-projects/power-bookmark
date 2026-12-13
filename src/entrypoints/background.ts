@@ -25,18 +25,39 @@ import { sanitizeTags } from '../lib/bookmarks/tag-utils';
 
 /**
  * These header rewrites exist for embedded video players, which the archive viewer loads as
- * <iframe> (resourceType sub_frame) and media/xhr resources. Scoped strictly to the extension's
- * own origin via initiatorDomains to prevent rewriting third-party page requests.
+ * <iframe> (resourceType sub_frame). Scoped strictly to the extension's own origin via
+ * initiatorDomains to prevent rewriting third-party page requests.
  */
-async function setupVideoEmbedHeaderRules(): Promise<void> {
+export async function setupVideoEmbedHeaderRules(): Promise<void> {
   try {
     const dnr = (typeof browser !== 'undefined' && (browser as any).declarativeNetRequest)
       ? (browser as any).declarativeNetRequest
       : (typeof chrome !== 'undefined' ? chrome.declarativeNetRequest : null);
     if (dnr?.updateDynamicRules) {
-      const initiatorDomain = (typeof chrome !== 'undefined' && chrome.runtime?.id)
-        ? chrome.runtime.id
-        : (typeof browser !== 'undefined' && (browser as any)?.runtime?.id ? (browser as any).runtime.id : '');
+      let initiatorDomain = '';
+      try {
+        const extUrl = (typeof browser !== 'undefined' && browser.runtime?.getURL)
+          ? browser.runtime.getURL('')
+          : (typeof chrome !== 'undefined' && chrome.runtime?.getURL ? chrome.runtime.getURL('') : '');
+        if (extUrl) {
+          initiatorDomain = new URL(extUrl).hostname;
+        }
+      } catch {
+        /* URL parse fallback */
+      }
+
+      if (!initiatorDomain && typeof chrome !== 'undefined' && chrome.runtime?.id) {
+        initiatorDomain = chrome.runtime.id;
+      }
+
+      if (!initiatorDomain) {
+        console.warn('[DNR] Missing initiator domain, cleaning up and skipping rule setup');
+        await dnr.updateDynamicRules({
+          removeRuleIds: [9001, 9002, 9003, 9004, 9005, 9006, 9007, 9008]
+        });
+        return;
+      }
+
       await dnr.updateDynamicRules({
         removeRuleIds: [9001, 9002, 9003, 9004, 9005, 9006, 9007, 9008],
         addRules: [
@@ -52,7 +73,7 @@ async function setupVideoEmbedHeaderRules(): Promise<void> {
             condition: {
               urlFilter: '||youtube.com/',
               initiatorDomains: [initiatorDomain],
-              resourceTypes: ['sub_frame', 'xmlhttprequest', 'media']
+              resourceTypes: ['sub_frame']
             }
           },
           {
@@ -67,7 +88,7 @@ async function setupVideoEmbedHeaderRules(): Promise<void> {
             condition: {
               urlFilter: '||youtube-nocookie.com/',
               initiatorDomains: [initiatorDomain],
-              resourceTypes: ['sub_frame', 'xmlhttprequest', 'media']
+              resourceTypes: ['sub_frame']
             }
           },
           {
@@ -82,7 +103,7 @@ async function setupVideoEmbedHeaderRules(): Promise<void> {
             condition: {
               urlFilter: '||vimeo.com/',
               initiatorDomains: [initiatorDomain],
-              resourceTypes: ['sub_frame', 'xmlhttprequest', 'media']
+              resourceTypes: ['sub_frame']
             }
           },
           {
@@ -97,7 +118,7 @@ async function setupVideoEmbedHeaderRules(): Promise<void> {
             condition: {
               urlFilter: '||dailymotion.com/',
               initiatorDomains: [initiatorDomain],
-              resourceTypes: ['sub_frame', 'xmlhttprequest', 'media']
+              resourceTypes: ['sub_frame']
             }
           },
           {
@@ -112,7 +133,7 @@ async function setupVideoEmbedHeaderRules(): Promise<void> {
             condition: {
               urlFilter: '||tiktok.com/',
               initiatorDomains: [initiatorDomain],
-              resourceTypes: ['sub_frame', 'xmlhttprequest', 'media']
+              resourceTypes: ['sub_frame']
             }
           },
           {
@@ -127,7 +148,7 @@ async function setupVideoEmbedHeaderRules(): Promise<void> {
             condition: {
               urlFilter: '||naver.com/',
               initiatorDomains: [initiatorDomain],
-              resourceTypes: ['sub_frame', 'xmlhttprequest', 'media']
+              resourceTypes: ['sub_frame']
             }
           },
           {
@@ -142,7 +163,7 @@ async function setupVideoEmbedHeaderRules(): Promise<void> {
             condition: {
               urlFilter: '||kakao.com/',
               initiatorDomains: [initiatorDomain],
-              resourceTypes: ['sub_frame', 'xmlhttprequest', 'media']
+              resourceTypes: ['sub_frame']
             }
           },
           {
@@ -157,7 +178,7 @@ async function setupVideoEmbedHeaderRules(): Promise<void> {
             condition: {
               urlFilter: '||daum.net/',
               initiatorDomains: [initiatorDomain],
-              resourceTypes: ['sub_frame', 'xmlhttprequest', 'media']
+              resourceTypes: ['sub_frame']
             }
           }
         ] as any
@@ -427,10 +448,15 @@ export default defineBackground(() => {
     await runStartupSync('onStartup');
   });
 
-  // 6. Run one-time full sync on install or update
+  // 6. Run one-time full sync on install only.
+  // onInstalled also fires for an extension update ('update'), a browser update ('chrome_update' /
+  // 'browser_update') and shared module updates. Treating those as "install" runs a full cloud sync
+  // immediately on service-worker cold start — while the network may not be up yet — and a single
+  // failure used to be recorded as a disconnect. The startup path (runStartupSync) and the periodic
+  // alarm already cover updates, so only seed settings here for non-install reasons.
   browser.runtime.onInstalled.addListener(async (details) => {
     setupContextMenu();
-    console.log('Extension installed/updated. Running initial sync...', details.reason);
+    console.log('Extension installed/updated:', details.reason);
     try {
       if (devSeedPromise) {
         await devSeedPromise;
@@ -438,6 +464,9 @@ export default defineBackground(() => {
       const archiveCompressSetting = await db.settings.get('archive_compress');
       if (!archiveCompressSetting) {
         await db.settings.put({ key: 'archive_compress', value: true });
+      }
+      if (details.reason !== 'install') {
+        return;
       }
       if (typeof browser !== 'undefined' && (browser.storage as any)?.session) {
         await (browser.storage as any).session.set({ startup_sync_completed: true }).catch(() => {});

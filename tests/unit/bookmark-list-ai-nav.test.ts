@@ -12,8 +12,7 @@ import { tick } from 'svelte';
  * independent of shared mocks in bookmark-list.test.ts.
  */
 
-const { mockData, dbMock, mockIsAiConfigured, mockAnalyzeContent } = vi.hoisted(() => {
-  const data = { bookmarks: [] as any[], archivedPages: [] as any[], settings: {} as Record<string, any> };
+const { mockIsAiConfigured, mockAnalyzeContent } = vi.hoisted(() => {
   const mockIsAiConfigured = vi.fn(async () => true);
   const mockAnalyzeContent = vi.fn(async () => ({
     summary: 'mock summary',
@@ -24,41 +23,15 @@ const { mockData, dbMock, mockIsAiConfigured, mockAnalyzeContent } = vi.hoisted(
     tags: [],
     confidence: 0.9
   }));
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => data.bookmarks),
-      get: vi.fn(async (id: number) => data.bookmarks.find(b => b.id === id)),
-      update: vi.fn(async (id: number, payload: any) => {
-        const idx = data.bookmarks.findIndex(b => b.id === id);
-        if (idx !== -1) {
-          data.bookmarks[idx] = { ...data.bookmarks[idx], ...payload };
-        }
-      }),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: async () => undefined, delete: async () => {} })) })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}), toArray: async () => [] })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => data.archivedPages),
-      where: vi.fn(() => ({
-        equals: vi.fn((val: any) => ({
-          first: async () => data.archivedPages.find(a => a.bookmarkId === val),
-          delete: async () => {}
-        }))
-      }))
-    },
-    settings: {
-      get: vi.fn(async (key: string) => data.settings[key] !== undefined ? { key, value: data.settings[key] } : undefined),
-      put: vi.fn(async (item: { key: string; value: any }) => { data.settings[item.key] = item.value; })
-    }
-  };
-  return { mockData: data, dbMock: mock, mockIsAiConfigured, mockAnalyzeContent };
+  return { mockIsAiConfigured, mockAnalyzeContent };
 });
 
-vi.mock('../../src/lib/db', () => ({
-  db: dbMock,
-  default: dbMock
-}));
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
+});
+
+import { dbMock } from '../helpers/db-mock';
 
 vi.mock('../../src/lib/ai/ai-summarizer', () => ({
   isAiConfigured: mockIsAiConfigured,
@@ -117,9 +90,7 @@ let mountedComps: any[] = [];
 
 beforeEach(() => {
   document.body.innerHTML = '';
-  mockData.bookmarks = [];
-  mockData.archivedPages = [];
-  mockData.settings = {};
+  dbMock.reset();
   storageListeners.length = 0;
   mountedComps.forEach((c) => { try { c.$destroy(); } catch { /* ignore */ } });
   mountedComps = [];
@@ -133,7 +104,6 @@ beforeEach(() => {
     tags: [],
     confidence: 0.9
   });
-  vi.clearAllMocks();
 });
 
 afterEach(() => {
@@ -168,7 +138,7 @@ describe('BookmarkList 개별 AI 재시도/에러 토스트 (t_c68bedbe)', () =>
     const toastSpy = vi.spyOn(toastModule, 'showToast').mockImplementation(() => {});
     const sendSpy = (globalThis as any).browser.runtime.sendMessage as ReturnType<typeof vi.fn>;
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 1, title: 'A', url: 'https://a', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b1', aiStatus: 'error' }
     ];
     const comp: any = await mountList();
@@ -224,7 +194,7 @@ describe('BookmarkList 개별 AI 재시도/에러 토스트 (t_c68bedbe)', () =>
       });
     }) as any);
 
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       { id: 88, title: 'Edit', url: 'https://edit', folderPath: '', createdAt: Date.now(), visitCount: 0, bookmarkId: 'b88', description: '' }
     ];
     const comp: any = await mountList();

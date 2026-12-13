@@ -21,7 +21,6 @@ import type { TagTimelineResult } from '../../src/lib/stats/stats-tracker';
 describe('TagTimeline 컴포넌트 단위 테스트', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
-    vi.clearAllMocks();
   });
 
   const mockTimelineData: TagTimelineResult = {

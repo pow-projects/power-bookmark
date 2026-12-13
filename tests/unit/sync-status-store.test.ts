@@ -6,6 +6,7 @@ import {
   lastSyncAt,
   refreshSyncStatus,
   setSyncProvider,
+  clearSyncAuthError,
   triggerManualSync,
   initSyncStatusStore,
   getSyncCooldownMs,
@@ -38,6 +39,8 @@ const { mockDb } = vi.hoisted(() => {
       orderBy: () => ({
         last: async () => lastSyncRecord
       }),
+      get: async () => lastSyncRecord,
+      delete: async () => { lastSyncRecord = null; },
       put: async (record: any) => {
         lastSyncRecord = record;
       },
@@ -71,7 +74,6 @@ describe('SyncStatusStore & Reactive Integration', () => {
   beforeEach(async () => {
     await mockDb.settings.clear();
     mockDb.syncState._setLastRecord(null);
-    vi.clearAllMocks();
     _resetSyncCooldownForTest();
     _setSyncCooldownMsForTest(null);
     document.body.innerHTML = '';
@@ -132,6 +134,44 @@ describe('SyncStatusStore & Reactive Integration', () => {
     await mockDb.settings.put({ key: 'webdav_connected', value: true });
     state = await refreshSyncStatus();
     expect(state.isConnected).toBe(true);
+  });
+
+  it('auth_error 상태면 OAuth 토큰이 남아 있어도 isConnected=false로 판정한다', async () => {
+    await mockDb.settings.put({ key: 'sync_provider', value: 'google-drive' });
+    await mockDb.settings.put({ key: 'gdrive_refresh_token', value: 'rt' });
+    mockDb.syncState._setLastRecord({ id: 1, provider: 'google-drive', lastSyncAt: 1700000000000, status: 'auth_error' });
+
+    const state = await refreshSyncStatus();
+    expect(state.isConnected).toBe(false);
+    expect(state.error).toBe('Sync error');
+
+    // 다음 시도가 성공하면(idle) 별도 정리 없이 자가 해제된다
+    mockDb.syncState._setLastRecord({ id: 1, provider: 'google-drive', lastSyncAt: 1700000001000, status: 'idle' });
+    const healed = await refreshSyncStatus();
+    expect(healed.isConnected).toBe(true);
+    expect(healed.error).toBeNull();
+  });
+
+  it('다른 provider의 auth_error는 현재 provider 연결 판정을 오염시키지 않는다', async () => {
+    await mockDb.settings.put({ key: 'sync_provider', value: 'dropbox' });
+    await mockDb.settings.put({ key: 'dropbox_refresh_token', value: 'rt' });
+    mockDb.syncState._setLastRecord({ id: 1, provider: 'google-drive', lastSyncAt: 1700000000000, status: 'auth_error' });
+
+    const state = await refreshSyncStatus();
+    expect(state.isConnected).toBe(true);
+    // 이전 provider의 실패 상태가 현재 provider의 오류 배지를 켜지 않는다
+    expect(state.error).toBeNull();
+  });
+
+  it('clearSyncAuthError는 auth_error 행만 삭제하고 실제 성공으로 위장하지 않는다', async () => {
+    mockDb.syncState._setLastRecord({ id: 1, provider: 'google-drive', lastSyncAt: 1700000000000, status: 'auth_error' });
+    await clearSyncAuthError();
+    expect(await mockDb.syncState.get(1)).toBeNull();
+
+    // idle 상태에서는 아무 것도 하지 않는다
+    mockDb.syncState._setLastRecord({ id: 1, provider: 'google-drive', lastSyncAt: 1700000000000, status: 'idle' });
+    await clearSyncAuthError();
+    expect((await mockDb.syncState.get(1))?.status).toBe('idle');
   });
 
   it('setSyncProvider mutates DB, resets adapter, updates store, and dispatches sync-resolved event', async () => {
@@ -239,7 +279,6 @@ describe('SyncStatusStore & Reactive Integration', () => {
   });
 
   it('setSyncProvider updates sync schedule when provider changes', async () => {
-    vi.clearAllMocks();
     await setSyncProvider('dropbox');
     expect(SyncEngine.updateSyncSchedule).toHaveBeenCalledWith(undefined);
 

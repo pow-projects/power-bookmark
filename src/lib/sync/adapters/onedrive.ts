@@ -1,4 +1,4 @@
-import { CloudStorageAdapter, createHttpError, type FileInfo } from './base';
+import { CloudStorageAdapter, createHttpError, createOAuthCredentialError, type FileInfo } from './base';
 import db from '../../db';
 import { getOAuthRedirectUri } from '../oauth-utils';
 
@@ -50,7 +50,11 @@ export class OneDriveAdapter extends CloudStorageAdapter {
         try {
           await this.refreshAccessToken();
           return;
-        } catch (e) {
+        } catch (e: any) {
+          // A rejected refresh token / client credential cannot recover on its own: surface it so
+          // the engine can flag the provider as needing re-authorization (the UI then routes the
+          // user to Sync Settings). Transient failures keep the previous fallback.
+          if (e?.needsReauth === true) throw e;
           console.warn('Failed to refresh OneDrive token:', e);
         }
       }
@@ -125,8 +129,7 @@ export class OneDriveAdapter extends CloudStorageAdapter {
     });
 
     if (!response.ok) {
-      const err = await response.text();
-      throw new Error(`OneDrive Token exchange failed: ${err}`);
+      throw createOAuthCredentialError('OneDrive Token exchange failed', await response.text().catch(() => ''));
     }
 
     const data = await response.json();
@@ -154,7 +157,7 @@ export class OneDriveAdapter extends CloudStorageAdapter {
     });
 
     if (!response.ok) {
-      throw new Error('OneDrive Refresh token exchange failed');
+      throw createOAuthCredentialError('OneDrive Refresh token exchange failed', await response.text().catch(() => ''));
     }
 
     const data = await response.json();

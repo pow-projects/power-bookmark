@@ -47,7 +47,7 @@ export interface SyncState {
   provider: 'google-drive' | 'onedrive' | 'dropbox' | 'webdav' | 'none';
   lastSyncAt: number;
   syncToken?: string;
-  status: 'idle' | 'syncing' | 'error';
+  status: 'idle' | 'syncing' | 'error' | 'auth_error';
 }
 
 export interface Stats {

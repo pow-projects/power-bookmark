@@ -155,7 +155,6 @@ describe('popup App.svelte 통합 회귀 — 확장 버튼 클릭 3 시나리오
   beforeEach(() => {
     document.body.innerHTML = '';
     settingsStore.clear();
-    vi.clearAllMocks();
     mockTabsQuery.mockReset();
     mockBookmarksGet.mockReset();
     mockBookmarksMove.mockReset();

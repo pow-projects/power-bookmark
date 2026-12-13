@@ -130,7 +130,6 @@ export default defineConfig({
   }),
   svelte: {
     vite: {
-      hot: false,
       compilerOptions: {
         compatibility: {
           componentApi: 4,

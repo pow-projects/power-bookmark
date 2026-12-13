@@ -120,7 +120,6 @@ describe('popup App.svelte — 이미 등록된 북마크 기존 내용 표시 (
   beforeEach(() => {
     document.body.innerHTML = '';
     settingsStore.clear();
-    vi.clearAllMocks();
     mockTabsQuery.mockReset();
     mockBookmarksGet.mockReset();
     mockBookmarksMove.mockReset();

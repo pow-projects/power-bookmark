@@ -66,7 +66,24 @@ export class WebDavAdapter extends CloudStorageAdapter {
       await db.settings.put({ key: 'webdav_connected', value: true });
     } catch (e: any) {
       this.client = null;
-      await db.settings.put({ key: 'webdav_connected', value: false });
+      // Only an auth rejection invalidates the stored credentials. Network/5xx/timeout failures must
+      // leave the flag untouched: a browser/extension update restarts the service worker and triggers
+      // an immediate sync while the network may not be reachable yet, which must not look like a
+      // disconnect (see SyncEngine.isCredentialFailure).
+      const status = typeof e?.status === 'number' ? e.status : 0;
+      // 'failed to decrypt' is intentionally NOT matched here: loadCredentials() runs before this try,
+      // so a decryption failure never reaches this catch — it is classified by
+      // SyncEngine.isCredentialFailure on the engine path instead.
+      const credentialRejected =
+        status === 401 ||
+        status === 403 ||
+        (status === 0 &&
+          /unauthorized|forbidden|access.?denied|invalid.?credentials|authentication.?failed/i.test(
+            String(e?.message || '')
+          ));
+      if (credentialRejected) {
+        await db.settings.put({ key: 'webdav_connected', value: false });
+      }
       // Errors from webdav library may have status (HTTP status number) — rethrow preserving status
       // so classifyArchiveError can classify 401/403 → auth, 5xx → transient, etc.
       if (typeof e?.status === 'number') {

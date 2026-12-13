@@ -53,38 +53,14 @@ class MemAdapter extends CloudStorageAdapter {
 }
 
 // ---- db mock ----
-const stores = { bookmarks: [] as any[], archivedPages: [] as any[], settings: new Map<string, any>(), nextId: 1 };
-function makeTable(key: 'bookmarks' | 'archivedPages') {
-  const arr = () => stores[key];
-  const t: any = {
-    where: (idx: string) => ({ equals: (v: any) => ({ first: async () => arr().find((r: any) => r[idx] === v) }) }),
-    first: async () => arr()[0],
-    toArray: async () => [...arr()],
-    get: async (id: number) => arr().find((r: any) => r.id === id),
-    put: async (row: any) => {
-      const id = row.id ?? stores.nextId++;
-      const i = arr().findIndex((r: any) => r.id === id);
-      if (i >= 0) arr()[i] = { ...row, id }; else arr().push({ ...row, id });
-      return id;
-    },
-    add: async (row: any) => { const id = stores.nextId++; arr().push({ ...row, id }); return id; },
-    delete: async (id: number) => { const i = arr().findIndex((r: any) => r.id === id); if (i >= 0) { arr().splice(i, 1); return 1; } return 0; }
-  };
-  return t;
-}
-vi.mock('../../src/lib/db', () => ({
-  default: {
-    bookmarks: makeTable('bookmarks'),
-    archivedPages: makeTable('archivedPages'),
-    syncState: { put: vi.fn() },
-    settings: {
-      get: async (key: string) => ({ value: stores.settings.get(key) }),
-      put: async (it: { key: string; value: any }) => { stores.settings.set(it.key, it.value); },
-      delete: async (key: string) => { stores.settings.delete(key); }
-    },
-    transaction: async (_m: string, _t: any, fn: () => Promise<void>) => { await fn(); }
-  }
-}));
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
+});
+
+import { dbMockAutoId } from '../helpers/db-mock';
+
+const { stores } = dbMockAutoId;
 
 let adapter = new MemAdapter();
 vi.mock('../../src/lib/sync/sync-engine', () => ({ SyncEngine: { getAdapter: vi.fn().mockImplementation(async () => adapter) } }));
@@ -96,10 +72,10 @@ const ARCHIVES = 'archives';
 const INDEX = `${ARCHIVES}/index.json`;
 
 function seed(syncId: string) {
-  const b = { id: stores.nextId++, syncId, bookmarkId: `bk-${syncId}`, title: 'T', url: `https://${syncId}.com` };
+  const b = { id: stores.nextBookmarkId++, syncId, bookmarkId: `bk-${syncId}`, title: 'T', url: `https://${syncId}.com` };
   stores.bookmarks.push(b);
   const blob = new Blob([`<html>${syncId}</html>`], { type: 'text/html' });
-  stores.archivedPages.push({ id: stores.nextId++, bookmarkId: b.id, url: b.url, htmlBlob: blob, fileSize: blob.size, archivedAt: 1000 });
+  stores.archivedPages.push({ id: stores.nextBookmarkId++, bookmarkId: b.id, url: b.url, htmlBlob: blob, fileSize: blob.size, archivedAt: 1000 });
   return b;
 }
 function indexEntries(): string[] {
@@ -112,14 +88,13 @@ function htmlUploadedCount(): number {
 
 describe('연동 후 아카이브 동기화 활성화 → 동기화 실행 (QA 검증, setArchiveSyncEnabled 경로)', () => {
   beforeEach(() => {
-    stores.bookmarks = []; stores.archivedPages = []; stores.settings.clear(); stores.nextId = 1;
+    stores.bookmarks = []; stores.archivedPages = []; stores.settings.clear(); stores.nextBookmarkId = 1;
     storageMap.clear();
     adapter = new MemAdapter();
     // "After connect" state: Drive provider connected, but archive sync still disabled.
     stores.settings.set('sync_provider', 'google-drive');
     stores.settings.set('sync_archive_to_cloud', false);
   });
-  afterEach(() => { vi.clearAllMocks(); });
 
   it('활성화(true) → 설정 저장 + 보류 아카이브 4건 즉시 전부 업로드 + 상태 uploaded', async () => {
     const ids = ['a1', 'a2', 'a3', 'a4'];

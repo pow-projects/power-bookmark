@@ -29,7 +29,7 @@ import {
   revokeTombstonesForLiveReRegistrations,
   type Tombstone
 } from './tombstones';
-import { syncPendingArchives, refreshCloudArchiveIndex } from '../archive/archive-cloud';
+import { syncPendingArchives, refreshCloudArchiveIndex, classifyArchiveError } from '../archive/archive-cloud';
 
 const SYNC_FILE_NAME = 'powerbookmark_sync.json';
 
@@ -93,6 +93,25 @@ export class SyncEngine {
    */
   static resetAdapter(): void {
     this.adapter = null;
+  }
+
+  /**
+   * True when the failure means the stored credentials can no longer be used (re-auth required).
+   * Transient (network/5xx/offline) and permanent non-auth failures keep the credentials intact,
+   * so the connection flag must not be invalidated for them.
+   */
+  static isCredentialFailure(error: any): boolean {
+    // OAuth token endpoints reject a dead refresh token / mismatched client secret with 400
+    // invalid_grant / invalid_client (see adapters/base.ts createOAuthCredentialError).
+    if (error?.needsReauth === true) {
+      return true;
+    }
+    // decryptCredential throws a stable English message (see crypto.ts) when the encrypted payload
+    // cannot be read with the current master key — the only recovery is re-entering the credential.
+    if (/failed to decrypt credential|failed to import existing master key/i.test(String(error?.message || ''))) {
+      return true;
+    }
+    return classifyArchiveError(error) === 'auth';
   }
 
   /**
@@ -669,7 +688,8 @@ export class SyncEngine {
           if (conflictSyncIdSet.has(b.syncId) && cloudBySyncId.has(b.syncId)) {
             target = cloudBySyncId.get(b.syncId)!;
           }
-          // Exclude aiStatus, aiAttempts, aiError (transient), aiCategory, aiSummary (removed fields), syncedAt (local-only), crossRootReview from cloud serialization
+          // Exclude aiStatus, aiAttempts, aiError (transient), aiCategory, aiSummary, syncedAt
+          // (local-only), crossRootReview from cloud serialization
           // Also exclude id (device local IndexedDB auto-increment key)
           const { id, aiStatus, aiAttempts, aiError, aiCategory, aiSummary, syncedAt, crossRootReview, ...rest } = target;
           return rest;
@@ -770,16 +790,35 @@ export class SyncEngine {
       }
     } catch (error: any) {
       console.error('Synchronization failed:', error);
-      const currentProvider = (await db.settings.get('sync_provider'))?.value || 'none';
-      if (currentProvider === 'webdav') {
-        await db.settings.put({ key: 'webdav_connected', value: false });
+      // A failing settings read must not mask the original sync error (db may be closing on versionchange).
+      const currentProvider =
+        (await db.settings.get('sync_provider').catch(() => null))?.value || 'none';
+      // The connection flag means "the stored credentials are still usable", NOT "the last attempt
+      // reached the server". A browser/extension update restarts the service worker and fires an
+      // immediate sync while the network may not be up yet; recording that as a disconnect makes
+      // the popup show "연결 안 됨" until some later successful sync. Only auth/credential failures
+      // actually invalidate the stored credentials.
+      const credentialFailure = SyncEngine.isCredentialFailure(error);
+      if (currentProvider === 'webdav' && credentialFailure) {
+        try {
+          await db.settings.put({ key: 'webdav_connected', value: false });
+        } catch (dbErr) {
+          console.warn('Failed to record webdav connection state:', dbErr);
+        }
       }
-      await db.syncState.put({
-        id: 1,
-        provider: currentProvider,
-        lastSyncAt: Date.now(),
-        status: 'error'
-      });
+      try {
+        await db.syncState.put({
+          id: 1,
+          provider: currentProvider,
+          lastSyncAt: Date.now(),
+          // 'auth_error' = the stored credentials were rejected, so the UI must ask the user to
+          // re-connect (e.g. re-enter the OAuth client secret / re-consent). It is rewritten by the
+          // next attempt, so a successful sync clears it without extra cleanup.
+          status: credentialFailure ? 'auth_error' : 'error'
+        });
+      } catch (dbErr) {
+        console.warn('Failed to record sync error state:', dbErr);
+      }
       if (typeof document !== 'undefined') {
         document.dispatchEvent(new CustomEvent('sync-resolved'));
       }

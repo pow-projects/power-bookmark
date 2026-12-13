@@ -1,38 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { tick } from 'svelte';
 
-const { mockData, dbMock } = vi.hoisted(() => {
-  const data = { bookmarks: [] as any[], archivedPages: [] as any[] };
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => data.bookmarks),
-      get: vi.fn(async (id: number) => data.bookmarks.find((b) => b.id === id)),
-      update: vi.fn(async (id: number, payload: any) => {
-        const idx = data.bookmarks.findIndex((b) => b.id === id);
-        if (idx !== -1) data.bookmarks[idx] = { ...data.bookmarks[idx], ...payload };
-      }),
-      where: vi.fn(() => ({
-        equals: vi.fn(() => ({
-          first: async () => undefined,
-          delete: async () => {},
-          toArray: async () => []
-        }))
-      })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}) })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => data.archivedPages),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ delete: async () => {} })) }))
-    },
-    settings: {
-      get: vi.fn(async () => undefined)
-    }
-  };
-  return { mockData: data, dbMock: mock };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
 });
 
-vi.mock('../../src/lib/db', () => ({ db: dbMock, default: dbMock }));
+import { dbMock } from '../helpers/db-mock';
 
 const storageListeners: any[] = [];
 const updateCalls: { id: string; title: string }[] = [];
@@ -102,8 +76,8 @@ describe('BookmarkList.svelte - Folder rename modal flow', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     target = document.body;
-    mockData.bookmarks = [];
-    mockData.archivedPages = [];
+    dbMock.stores.bookmarks = [];
+    dbMock.stores.archivedPages = [];
     storageListeners.length = 0;
     updateCalls.length = 0;
     vi.restoreAllMocks();

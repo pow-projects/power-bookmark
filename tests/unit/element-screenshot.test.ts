@@ -11,7 +11,6 @@ describe('element-screenshot 유틸리티 단위 테스트', () => {
 
   beforeEach(() => {
     vi.unstubAllGlobals();
-    vi.clearAllMocks();
 
     HTMLCanvasElement.prototype.toBlob = function (callback: BlobCallback, type?: string) {
       callback(new Blob(['mock-png'], { type: type || 'image/png' }));
@@ -33,6 +32,12 @@ describe('element-screenshot 유틸리티 단위 테스트', () => {
   });
 
   afterEach(() => {
+    // Spies installed inside tests (document.createElement, getBoundingClientRect) are never
+    // restored otherwise. On a second run of the same test (`vitest --repeats`, watch rerun)
+    // `document.createElement.bind(document)` captures the previous spy, and vi.spyOn() then
+    // re-points that same spy at an implementation calling itself -> RangeError: Maximum call
+    // stack size exceeded. clearMocks does not undo spies; restoreAllMocks does.
+    vi.restoreAllMocks();
     HTMLCanvasElement.prototype.toBlob = origToBlob;
     HTMLCanvasElement.prototype.getContext = origGetContext;
     vi.unstubAllGlobals();

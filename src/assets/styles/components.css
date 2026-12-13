@@ -321,3 +321,48 @@
   color: var(--color-on-primary);
 }
 
+/* --- Sidebar Instant Tooltips ("서고" Archival Catalog) --- */
+.sidebar.collapsed .nav-item[data-tooltip],
+.sidebar.collapsed .collapse-toggle[data-tooltip],
+.theme-btn.collapsed[data-tooltip] {
+  position: relative;
+}
+
+/* Tooltip Body: instant hover popout */
+.sidebar.collapsed .nav-item[data-tooltip]::after,
+.sidebar.collapsed .collapse-toggle[data-tooltip]::after,
+.theme-btn.collapsed[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-family: var(--font-primary);
+  padding: 0.25rem 0.625rem;
+  box-shadow: var(--shadow-md);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 100;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.08s ease, visibility 0.08s ease;
+}
+
+/* Instant display on hover & focus-visible (0ms delay) */
+.sidebar.collapsed .nav-item[data-tooltip]:hover::after,
+.sidebar.collapsed .nav-item[data-tooltip]:focus-visible::after,
+.sidebar.collapsed .collapse-toggle[data-tooltip]:hover::after,
+.sidebar.collapsed .collapse-toggle[data-tooltip]:focus-visible::after,
+.theme-btn.collapsed[data-tooltip]:hover::after,
+.theme-btn.collapsed[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+}
+
+

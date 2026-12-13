@@ -8,44 +8,12 @@ import BookmarkRow from '../../src/components/management/bookmarks/BookmarkRow.s
 import BookmarkList from '../../src/components/management/bookmarks/BookmarkList.svelte';
 import type { Bookmark } from '../../src/lib/db';
 
-const { mockData, dbMock } = vi.hoisted(() => {
-  const data = { bookmarks: [] as any[], archivedPages: [] as any[], settings: {} as Record<string, any> };
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => data.bookmarks),
-      get: vi.fn(async (id: number) => data.bookmarks.find((b) => b.id === id)),
-      update: vi.fn(async (id: number, changes: any) => {
-        const item = data.bookmarks.find((b) => b.id === id);
-        if (item) Object.assign(item, changes);
-        return 1;
-      }),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: async () => undefined, delete: async () => {}, count: async () => 0 })) })),
-      filter: vi.fn(() => ({ modify: vi.fn(async () => {}) })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => data.archivedPages),
-      where: vi.fn(() => ({
-        equals: vi.fn((val: any) => ({
-          first: async () => data.archivedPages.find((a) => a.bookmarkId === val),
-          delete: async () => {}
-        }))
-      }))
-    },
-    settings: {
-      get: vi.fn(async (key: string) => (data.settings[key] !== undefined ? { key, value: data.settings[key] } : undefined)),
-      put: vi.fn(async (item: { key: string; value: any }) => {
-        data.settings[item.key] = item.value;
-      })
-    }
-  };
-  return { mockData: data, dbMock: mock };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
 });
 
-vi.mock('../../src/lib/db', () => ({
-  db: dbMock,
-  default: dbMock
-}));
+import { dbMock } from '../helpers/db-mock';
 
 vi.stubGlobal('browser', {
   i18n: {
@@ -76,15 +44,12 @@ describe('Clear Bookmark Health Check Error', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     target = document.body;
-    mockData.bookmarks = [];
-    mockData.archivedPages = [];
-    mockData.settings = {};
-    vi.clearAllMocks();
+    dbMock.reset();
     bulkScanController.reset();
   });
 
   it('clearBookmarkHealth updates database with httpStatus: 200', async () => {
-    mockData.bookmarks = [
+    dbMock.stores.bookmarks = [
       {
         id: 101,
         url: 'https://example.com/err',
@@ -102,10 +67,10 @@ describe('Clear Bookmark Health Check Error', () => {
 
     await clearBookmarkHealth(101);
 
-    expect(dbMock.bookmarks.update).toHaveBeenCalledWith(101, expect.objectContaining({
+    expect(dbMock.spies.bookmarks.update).toHaveBeenCalledWith(101, expect.objectContaining({
       httpStatus: 200
     }));
-    expect(mockData.bookmarks[0].httpStatus).toBe(200);
+    expect(dbMock.stores.bookmarks[0].httpStatus).toBe(200);
   });
 
   it('bulkScanController.clearResult removes bookmark from healthResults and sessionOkIds', () => {
@@ -263,7 +228,7 @@ describe('Clear Bookmark Health Check Error', () => {
       modifiedAt: 1000,
       visitCount: 0
     };
-    mockData.bookmarks = [testBookmark];
+    dbMock.stores.bookmarks = [testBookmark];
 
     const comp: any = new BookmarkList({
       target,
@@ -286,7 +251,7 @@ describe('Clear Bookmark Health Check Error', () => {
     await tick();
 
     // Verify DB update
-    expect(dbMock.bookmarks.update).toHaveBeenCalledWith(105, expect.objectContaining({
+    expect(dbMock.spies.bookmarks.update).toHaveBeenCalledWith(105, expect.objectContaining({
       httpStatus: 200
     }));
 

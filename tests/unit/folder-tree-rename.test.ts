@@ -1,30 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { tick } from 'svelte';
 
-const { dbMock } = vi.hoisted(() => {
-  const mock = {
-    bookmarks: {
-      toArray: vi.fn(async () => []),
-      get: vi.fn(async () => undefined),
-      update: vi.fn(async () => {}),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: async () => undefined, delete: async () => {} })) })),
-      delete: vi.fn(async () => {})
-    },
-    archivedPages: {
-      toArray: vi.fn(async () => []),
-      where: vi.fn(() => ({ equals: vi.fn(() => ({ delete: async () => {} })) }))
-    },
-    settings: {
-      get: vi.fn(async () => undefined)
-    }
-  };
-  return { dbMock: mock };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMock } = await import('../helpers/db-mock');
+  return { db: dbMock.db, default: dbMock.db };
 });
 
-vi.mock('../../src/lib/db', () => ({
-  db: dbMock,
-  default: dbMock
-}));
+import { dbMock } from '../helpers/db-mock';
 
 import FolderTree from '../../src/components/management/FolderTree.svelte';
 

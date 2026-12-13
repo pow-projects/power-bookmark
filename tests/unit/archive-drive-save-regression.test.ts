@@ -20,39 +20,21 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ---------------------------------------------------------------------------
-// db mock — settings (settings gate, credentials, folderId cache) + bookmarks + archivedPages
+// db mock — shared helper (settings gate, credentials, folderId cache) + stores
 // ---------------------------------------------------------------------------
-const settingsStore = new Map<string, any>();
-const bookmarksStore: any[] = [];
-const archivedStore: any[] = [];
-let nextId = 1;
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
+});
 
-vi.mock('../../src/lib/db', () => ({
-  default: {
-    settings: {
-      get: async (key: string) => ({ value: settingsStore.get(key) }),
-      put: async (item: { key: string; value: any }) => { settingsStore.set(item.key, item.value); },
-      delete: async (key: string) => { settingsStore.delete(key); }
-    },
-    bookmarks: {
-      get: async (id: number) => bookmarksStore.find((r) => r.id === id)
-    },
-    archivedPages: {
-      where: (idx: string) => ({
-        equals: (val: any) => ({
-          first: async () => archivedStore.find((r) => r[idx] === val)
-        })
-      }),
-      put: async (row: any) => {
-        const id = row.id ?? nextId++;
-        const i = archivedStore.findIndex((r) => r.id === id);
-        if (i >= 0) archivedStore[i] = { ...row, id };
-        else archivedStore.push({ ...row, id });
-        return id;
-      }
-    }
-  }
-}));
+import { dbMockAutoId } from '../helpers/db-mock';
+
+const { stores } = dbMockAutoId;
+// These are live array references: this file mutates them in place and must not call
+// `dbMockAutoId.reset()`, which reassigns `stores.bookmarks` / `stores.archivedPages`.
+const settingsStore = stores.settings as Map<string, any>;
+const bookmarksStore = stores.bookmarks;
+const archivedStore = stores.archivedPages;
 
 // ---------------------------------------------------------------------------
 // sync-engine mock — return actual GoogleDriveAdapter instance
@@ -158,7 +140,7 @@ describe('아카이브 Drive 저장 회귀(QA)', () => {
     settingsStore.clear();
     bookmarksStore.length = 0;
     archivedStore.length = 0;
-    nextId = 1;
+    stores.nextBookmarkId = 1;
     seedAuth('gdrive');
     settingsStore.set('sync_archive_to_cloud', true);
     resetDrive();
@@ -169,7 +151,6 @@ describe('아카이브 Drive 저장 회귀(QA)', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.clearAllMocks();
   });
 
   // ── Success: Drive file/folder creation API is called with intended arguments ─────────────────

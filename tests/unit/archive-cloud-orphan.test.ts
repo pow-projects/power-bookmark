@@ -7,14 +7,7 @@ import {
 } from '../../src/lib/archive/archive-cloud';
 import { ARCHIVES_FOLDER, ARCHIVE_INDEX_FILE } from '../../src/lib/archive/archive-index';
 
-const { stores, mockAdapter } = vi.hoisted(() => {
-  const stores = {
-    bookmarks: [] as any[],
-    archivedPages: [] as any[],
-    syncStates: [] as any[],
-    settings: new Map<string, any>(),
-    nextId: 1
-  };
+const { mockAdapter } = vi.hoisted(() => {
   const mockAdapter = {
     readFile: vi.fn(),
     writeFile: vi.fn(),
@@ -27,59 +20,17 @@ const { stores, mockAdapter } = vi.hoisted(() => {
     revoke: vi.fn(),
     listFiles: vi.fn()
   };
-  return { stores, mockAdapter };
+  return { mockAdapter };
 });
 
-function makeTable(key: 'bookmarks' | 'archivedPages') {
-  const getArr = () => stores[key];
-  const table: any = {};
-  table.where = (idx: string) => ({
-    equals(val: any) {
-      return {
-        first: async () => getArr().find((r: any) => r[idx] === val),
-        toArray: async () => getArr().filter((r: any) => r[idx] === val),
-        delete: async () => {
-          const arr = getArr();
-          for (let i = arr.length - 1; i >= 0; i--) {
-            if (arr[i][idx] === val) arr.splice(i, 1);
-          }
-        }
-      };
-    }
-  });
-  table.first = async () => getArr()[0];
-  table.toArray = async () => [...getArr()];
-  table.get = async (id: number) => getArr().find((r: any) => r.id === id);
-  table.put = async (row: any) => {
-    const arr = getArr();
-    const id = row.id ?? stores.nextId++;
-    const idx = arr.findIndex((r: any) => r.id === id);
-    if (idx >= 0) arr[idx] = { ...row, id };
-    else arr.push({ ...row, id });
-    return id;
-  };
-  return table;
-}
-
-vi.mock('../../src/lib/db', () => {
-  const mockDb: any = {
-    bookmarks: makeTable('bookmarks'),
-    archivedPages: makeTable('archivedPages'),
-    syncState: {
-      put: vi.fn(async (s) => { stores.syncStates.push(s); }),
-      toArray: async () => [...stores.syncStates],
-      orderBy: (_col: string) => ({
-        last: async () => stores.syncStates[stores.syncStates.length - 1]
-      })
-    },
-    settings: {
-      get: async (key: string) => ({ value: stores.settings.get(key) }),
-      put: async (item: { key: string; value: any }) => { stores.settings.set(item.key, item.value); },
-      delete: async (key: string) => { stores.settings.delete(key); }
-    }
-  };
-  return { db: mockDb, default: mockDb };
+vi.mock('../../src/lib/db', async () => {
+  const { dbMockAutoId } = await import('../helpers/db-mock');
+  return { db: dbMockAutoId.db, default: dbMockAutoId.db };
 });
+
+import { dbMockAutoId } from '../helpers/db-mock';
+
+const { stores } = dbMockAutoId;
 
 vi.mock('../../src/lib/sync/sync-engine', () => ({
   SyncEngine: {
@@ -89,10 +40,9 @@ vi.mock('../../src/lib/sync/sync-engine', () => ({
 
 describe('archive-cloud orphan management', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     stores.bookmarks = [];
     stores.archivedPages = [];
-    stores.syncStates = [{ id: 1, provider: 'google-drive', lastSyncAt: Date.now() - 1000, status: 'idle' }];
+    stores.syncState = [{ id: 1, provider: 'google-drive', lastSyncAt: Date.now() - 1000, status: 'idle' }];
     stores.settings.clear();
     stores.settings.set('sync_archive_to_cloud', true);
 
@@ -105,12 +55,12 @@ describe('archive-cloud orphan management', () => {
 
   describe('scanOrphanCloudArchives', () => {
     it('throws SYNC_IN_PROGRESS when sync status is syncing', async () => {
-      stores.syncStates = [{ id: 1, provider: 'google-drive', lastSyncAt: Date.now(), status: 'syncing' }];
+      stores.syncState = [{ id: 1, provider: 'google-drive', lastSyncAt: Date.now(), status: 'syncing' }];
       await expect(scanOrphanCloudArchives()).rejects.toThrow('SYNC_IN_PROGRESS');
     });
 
     it('throws SYNC_ERROR_STATE when sync status is error unless force is true', async () => {
-      stores.syncStates = [{ id: 1, provider: 'google-drive', lastSyncAt: Date.now(), status: 'error' }];
+      stores.syncState = [{ id: 1, provider: 'google-drive', lastSyncAt: Date.now(), status: 'error' }];
       await expect(scanOrphanCloudArchives()).rejects.toThrow('SYNC_ERROR_STATE');
       // With force: true, does not throw SYNC_ERROR_STATE
       mockAdapter.readBinaryFile.mockResolvedValue(
@@ -121,7 +71,7 @@ describe('archive-cloud orphan management', () => {
     });
 
     it('throws SYNC_NOT_SYNCED when lastSyncAt is missing or zero', async () => {
-      stores.syncStates = [{ id: 1, provider: 'google-drive', lastSyncAt: 0, status: 'idle' }];
+      stores.syncState = [{ id: 1, provider: 'google-drive', lastSyncAt: 0, status: 'idle' }];
       await expect(scanOrphanCloudArchives()).rejects.toThrow('SYNC_NOT_SYNCED');
     });
 

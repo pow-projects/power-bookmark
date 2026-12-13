@@ -214,7 +214,7 @@ describe('WebDavAdapter connection status lifecycle', () => {
     expect((await mockDb.settings.get('webdav_connected')).value).toBe(false);
   });
 
-  it('authenticate 실패 (ECONNREFUSED / 서버 오프라인) 시 webdav_connected를 false로 저장한다', async () => {
+  it('authenticate 실패 (ECONNREFUSED / 서버 오프라인) 시 webdav_connected 플래그를 유지한다', async () => {
     await mockDb.settings.put({ key: 'webdav_url', value: 'http://localhost:8085/' });
     await mockDb.settings.put({ key: 'webdav_connected', value: true });
     const networkErr = new TypeError('fetch failed');
@@ -223,13 +223,23 @@ describe('WebDavAdapter connection status lifecycle', () => {
     const adapter = new WebDavAdapter();
 
     await expect(adapter.authenticate()).rejects.toThrow();
-    expect((await mockDb.settings.get('webdav_connected')).value).toBe(false);
+    expect((await mockDb.settings.get('webdav_connected')).value).toBe(true);
   });
 
-  it('authenticate 실패 (500 서버 오류) 시 webdav_connected를 false로 저장한다', async () => {
+  it('authenticate 실패 (500 서버 오류) 시 webdav_connected 플래그를 유지한다', async () => {
     await mockDb.settings.put({ key: 'webdav_url', value: 'http://localhost:8085/' });
     await mockDb.settings.put({ key: 'webdav_connected', value: true });
     mockClient.getDirectoryContents.mockRejectedValueOnce({ status: 500, message: 'Internal Server Error' });
+    const adapter = new WebDavAdapter();
+
+    await expect(adapter.authenticate()).rejects.toThrow();
+    expect((await mockDb.settings.get('webdav_connected')).value).toBe(true);
+  });
+
+  it('authenticate 실패 (403 Forbidden) 시 webdav_connected를 false로 저장한다', async () => {
+    await mockDb.settings.put({ key: 'webdav_url', value: 'http://localhost:8085/' });
+    await mockDb.settings.put({ key: 'webdav_connected', value: true });
+    mockClient.getDirectoryContents.mockRejectedValueOnce({ status: 403, message: 'Forbidden' });
     const adapter = new WebDavAdapter();
 
     await expect(adapter.authenticate()).rejects.toThrow();
