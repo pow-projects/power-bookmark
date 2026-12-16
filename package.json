@@ -67,7 +67,7 @@
     "@types/turndown": "^5.0.6",
     "@vitest/coverage-v8": "^5.1.2",
     "@wxt-dev/module-svelte": "^2.0.5",
-    "jsdom": "^31.2.0",
+    "jsdom": "^31.3.0",
     "svelte": "^5.61.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
